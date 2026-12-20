@@ -36,6 +36,55 @@ jobs:
       - name: Build Mod JAR
         run: gradle build --no-daemon
 
+      - name: Inspect 26.1.2 & Fabric API signatures
+        if: always()
+        run: |
+          echo "=== FOUND JARS ==="
+          JARS=$(find .gradle ~/.gradle/caches -type f -name "*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | grep -iE "(minecraft|fabric-)" | sort -u || true)
+          echo "$JARS" | head -n 80
+
+          echo "=== CLASS SEARCH (FABRIC & MINECRAFT) ==="
+          echo "$JARS" | while IFS= read -r j; do
+            [ -f "$j" ] || continue
+            hits=$(jar tf "$j" 2>/dev/null | grep -E "\.class$" | grep -E "(PayloadTypeRegistry|KeyBinding|KeyMappingHelper|FabricItemGroup|CreativeModeTab|ItemGroup|HudElement|HudRender|LivingEntityFeature|FeatureRenderer|WorldRender|LevelRender|GuiGraphics|RenderType|RenderLayer)" | grep -v '\$' | sort -u | head -n 30 || true)
+            if [ -n "$hits" ]; then
+              echo "--- $j ---"
+              echo "$hits"
+            fi
+          done
+
+          echo "=== JAVAP DETAILS ==="
+          MC_CLIENT_JAR=""
+          MC_SERVER_JAR=""
+          while IFS= read -r j; do
+            [ -f "$j" ] || continue
+            if [ -z "$MC_CLIENT_JAR" ] && jar tf "$j" 2>/dev/null | grep -q "^net/minecraft/client/renderer/entity/layers/RenderLayer.class$"; then
+              MC_CLIENT_JAR="$j"
+            fi
+            if [ -z "$MC_SERVER_JAR" ] && jar tf "$j" 2>/dev/null | grep -q "^net/minecraft/server/level/ServerPlayer.class$"; then
+              MC_SERVER_JAR="$j"
+            fi
+          done < <(echo "$JARS" | grep -iE "minecraft" || true)
+
+          if [ -n "$MC_SERVER_JAR" ]; then
+            echo "MC_SERVER_JAR=$MC_SERVER_JAR"
+            javap -cp "$MC_SERVER_JAR" net.minecraft.world.entity.OwnableEntity 2>&1 || true
+            javap -cp "$MC_SERVER_JAR" net.minecraft.server.level.ServerPlayer 2>&1 | grep -iE "(message|overlay|system|display)" || true
+            javap -cp "$MC_SERVER_JAR" net.minecraft.world.entity.player.Player 2>&1 | grep -iE "(message|overlay|system|display)" || true
+          fi
+
+          if [ -n "$MC_CLIENT_JAR" ]; then
+            echo "MC_CLIENT_JAR=$MC_CLIENT_JAR"
+            javap -cp "$MC_CLIENT_JAR" net.minecraft.client.gui.screens.inventory.AbstractContainerScreen 2>&1 | grep -iE "(imageWidth|imageHeight|renderBg|renderLabels|extract|render\()" || true
+            javap -cp "$MC_CLIENT_JAR" net.minecraft.client.renderer.entity.layers.RenderLayer 2>&1 || true
+          fi
+
+          NET_JAR=$(echo "$JARS" | grep -iE "fabric-networking-api" | head -n 1 || true)
+          if [ -n "$NET_JAR" ]; then
+            echo "NET_JAR=$NET_JAR"
+            javap -cp "$NET_JAR" net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry 2>&1 || true
+          fi
+
       - name: Upload built JAR
         uses: actions/upload-artifact@v4
         with:
