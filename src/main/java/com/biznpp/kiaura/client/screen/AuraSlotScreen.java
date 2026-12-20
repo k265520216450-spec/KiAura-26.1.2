@@ -17,23 +17,20 @@ public class AuraSlotScreen extends AbstractContainerScreen<AuraSlotMenu> {
     private static final Identifier SLOT_ICON = KiAuraMod.id("textures/gui/aura_slot_icon.png");
 
     public AuraSlotScreen(AuraSlotMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, title);
-        this.imageWidth = 176;
-        this.imageHeight = 166;
+        super(menu, playerInventory, title, 176, 166);
         this.titleLabelX = 10;
         this.titleLabelY = 6;
     }
 
     @Override
-    protected void renderBg(GuiGraphicsExtractor graphics, float partialTick, int mouseX, int mouseY) {
+    public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(graphics, mouseX, mouseY, partialTick);
         graphics.blit(RenderPipelines.GUI_TEXTURED, BG_TEX, this.leftPos, this.topPos, 0.0f, 0.0f, this.imageWidth, this.imageHeight, 176, 166);
 
-        // Draw subtle empty-slot silhouette when no aura is equipped
         if (this.menu.getEquippedAuraStack().isEmpty()) {
             graphics.blit(RenderPipelines.GUI_TEXTURED, SLOT_ICON, this.leftPos + 27, this.topPos + 41, 0.0f, 0.0f, 16, 16, 16, 16);
         }
 
-        // Live stats panel on the right side of the top box
         int sx = this.leftPos + 64;
         int sy = this.topPos + 25;
         ItemStack equipped = this.menu.getEquippedAuraStack();
@@ -51,13 +48,12 @@ public class AuraSlotScreen extends AbstractContainerScreen<AuraSlotMenu> {
     }
 
     @Override
-    protected void renderLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         graphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFEAF0FF, false);
     }
 
     @Override
-    public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        this.renderTooltip(graphics, mouseX, mouseY);
+    protected void extractTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        super.extractTooltip(graphics, mouseX, mouseY);
     }
 }

@@ -16,7 +16,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -75,12 +75,12 @@ public class KiAuraClient implements ClientModInitializer {
                 for (Player p : client.level.players()) {
                     AuraAttachments.get(p).tier().ifPresent(tier -> {
                         if (p == client.player && client.options.getCameraType().isFirstPerson()) return;
-                        if (client.level.random.nextFloat() < 0.35f + tier.ordinal() * 0.2f) {
-                            double angle = client.level.random.nextDouble() * Math.PI * 2.0;
-                            double rad = 0.35 + client.level.random.nextDouble() * (0.45 + tier.ordinal() * 0.12);
+                        if (client.level.getRandom().nextFloat() < 0.35f + tier.ordinal() * 0.2f) {
+                            double angle = client.level.getRandom().nextDouble() * Math.PI * 2.0;
+                            double rad = 0.35 + client.level.getRandom().nextDouble() * (0.45 + tier.ordinal() * 0.12);
                             double px = p.getX() + Math.cos(angle) * rad;
                             double pz = p.getZ() + Math.sin(angle) * rad;
-                            double py = p.getY() + client.level.random.nextDouble() * 1.1;
+                            double py = p.getY() + client.level.getRandom().nextDouble() * 1.1;
                             client.level.addParticle(
                                 new DustParticleOptions(tier.accentColor, 0.85f + tier.ordinal() * 0.2f),
                                 px, py, pz,
@@ -92,7 +92,7 @@ public class KiAuraClient implements ClientModInitializer {
             }
         });
 
-        LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, renderer, helper, context) -> {
+        LivingEntityRenderLayerRegistrationCallback.EVENT.register((entityType, renderer, helper, context) -> {
             if (entityType == EntityType.PLAYER && renderer instanceof AvatarRenderer<?> avatarRenderer) {
                 helper.register(new AuraRenderLayer<>(avatarRenderer));
             }
