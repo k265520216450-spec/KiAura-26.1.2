@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "BGB",
+    " B "
+  ],
+  "key": {
+    "B": "minecraft:diamond_block",
+    "G": "minecraft:diamond"
+  },
+  "result": {
+    "id": "kiaura:diamond_aura",
+    "count": 1
+  }
+}

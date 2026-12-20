@@ -1,0 +1,20 @@
+{
+  "itemGroup.kiaura.tab": "Ki Aura",
+  "item.kiaura.iron_aura": "§f✦ Aura Sắt",
+  "item.kiaura.gold_aura": "§6✦ Aura Vàng",
+  "item.kiaura.diamond_aura": "§b✦ Aura Kim Cương",
+  "item.kiaura.netherite_aura": "§5✦ Aura Netherite",
+  "key.categories.kiaura": "Ki Aura",
+  "key.kiaura.shockwave": "Phát Sóng Xung Kích Aura",
+  "key.kiaura.open_slot": "Mở Khe Trang Bị Aura",
+  "container.kiaura.aura_slot": "Khe Trang Bị Aura",
+  "message.kiaura.equipped": "§aĐã trang bị %s§a!",
+  "message.kiaura.unequipped": "§7Đã tháo Aura.",
+  "message.kiaura.cooldown": "§eSóng Xung Kích hồi sau: §f%.1fs",
+  "message.kiaura.no_aura": "§cBạn chưa trang bị Aura nào! Nhấn [O] để lắp.",
+  "tooltip.kiaura.equip_hint": "§7Chuột phải để lắp vào Khe Aura (hoặc nhấn §f[O]§7)",
+  "tooltip.kiaura.shockwave": "§e[G] Sóng Xung Kích: §f%d DMG §7• §b%d block",
+  "tooltip.kiaura.stats": "§aMáu +%d §7| §cSát thương +%d §7| §fTốc độ +%d%%",
+  "tooltip.kiaura.flight": "§dBay tự do (nhấn đúp Space) §7• Tốc độ bay x%.2f",
+  "tooltip.kiaura.knockback": "§7Đẩy lùi kẻ địch quanh thân (%.1f block)"
+}

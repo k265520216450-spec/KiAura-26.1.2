@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "BGB",
+    " B "
+  ],
+  "key": {
+    "B": "minecraft:netherite_block",
+    "G": "minecraft:netherite_ingot"
+  },
+  "result": {
+    "id": "kiaura:netherite_aura",
+    "count": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "BGB",
+    " B "
+  ],
+  "key": {
+    "B": "minecraft:gold_block",
+    "G": "minecraft:gold_ingot"
+  },
+  "result": {
+    "id": "kiaura:gold_aura",
+    "count": 1
+  }
+}

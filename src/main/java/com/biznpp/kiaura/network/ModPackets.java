@@ -1,0 +1,29 @@
+package com.biznpp.kiaura.network;
+
+import com.biznpp.kiaura.menu.AuraSlotMenu;
+import com.biznpp.kiaura.server.AuraServerHandler;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.SimpleMenuProvider;
+
+public final class ModPackets {
+    private ModPackets() {}
+
+    public static void registerCommon() {
+        PayloadTypeRegistry.playC2S().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(OpenAuraMenuPayload.TYPE, OpenAuraMenuPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
+
+        ServerPlayNetworking.registerGlobalReceiver(ShockwavePayload.TYPE, (payload, context) ->
+            context.server().execute(() -> AuraServerHandler.triggerShockwave(context.player()))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(OpenAuraMenuPayload.TYPE, (payload, context) ->
+            context.server().execute(() -> context.player().openMenu(new SimpleMenuProvider(
+                (containerId, playerInv, player) -> new AuraSlotMenu(containerId, playerInv),
+                Component.translatable("container.kiaura.aura_slot")
+            )))
+        );
+    }
+}

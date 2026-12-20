@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "kiaura",
+  "version": "${version}",
+  "name": "Ki Aura",
+  "description": "Trang bị Aura Sắt, Vàng, Kim Cương, Netherite vào khe riêng của Steve — hiệu ứng khí công kiểu Songoku, tăng chỉ số, bay tự do, đẩy lùi kẻ địch và kỹ năng Sóng Xung Kích phím [G]!",
+  "authors": [
+    "biznpp"
+  ],
+  "license": "MIT",
+  "icon": "assets/kiaura/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.biznpp.kiaura.KiAuraMod"
+    ],
+    "client": [
+      "com.biznpp.kiaura.client.KiAuraClient"
+    ]
+  },
+  "mixins": [
+    "kiaura.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
