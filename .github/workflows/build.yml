@@ -34,58 +34,77 @@ jobs:
           gradle-version: 'current'
 
       - name: Build Mod JAR
+        id: build
+        continue-on-error: true
         run: gradle build --no-daemon
 
-      - name: Inspect 26.1.2 & Fabric API signatures
+      - name: Inspect remaining API signatures
         if: always()
         run: |
-          echo "=== FOUND JARS ==="
-          JARS=$(find .gradle ~/.gradle/caches -type f -name "*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | grep -iE "(minecraft|fabric-)" | sort -u || true)
-          echo "$JARS" | head -n 80
+          MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-merged-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
+          [ -n "$MC_JAR" ] || MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-client.jar" 2>/dev/null | head -n 1 || true)
+          CREATIVE_JAR=$(find ~/.gradle/caches -type f -name "fabric-creative-tab-api-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
+          KEY_JAR=$(find ~/.gradle/caches -type f -name "fabric-key-mapping-api-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
+          RENDER_JAR=$(find ~/.gradle/caches -type f -name "fabric-rendering-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
 
-          echo "=== CLASS SEARCH (FABRIC & MINECRAFT) ==="
-          echo "$JARS" | while IFS= read -r j; do
-            [ -f "$j" ] || continue
-            hits=$(jar tf "$j" 2>/dev/null | grep -E "\.class$" | grep -E "(PayloadTypeRegistry|KeyBinding|KeyMappingHelper|FabricItemGroup|CreativeModeTab|ItemGroup|HudElement|HudRender|LivingEntityFeature|FeatureRenderer|WorldRender|LevelRender|GuiGraphics|RenderType|RenderLayer)" | grep -v '\$' | sort -u | head -n 30 || true)
-            if [ -n "$hits" ]; then
-              echo "--- $j ---"
-              echo "$hits"
-            fi
+          echo "=== MC: ENTITY & LEVEL ==="
+          javap -cp "$MC_JAR" net.minecraft.world.entity.EntityReference 2>&1 || true
+          javap -cp "$MC_JAR" net.minecraft.world.level.Level 2>&1 | grep -i "random" || true
+
+          echo "=== MC: RENDERTYPES & SUBMIT ==="
+          javap -cp "$MC_JAR" net.minecraft.client.renderer.rendertype.RenderTypes 2>&1 | grep -iE "(class|static|translucent|emissive|entity|beam|energy|lightning)" || true
+          javap -cp "$MC_JAR" net.minecraft.client.renderer.SubmitNodeCollector 2>&1 || true
+          javap -cp "$MC_JAR" net.minecraft.client.renderer.OrderedSubmitNodeCollector 2>&1 | grep -iE "(interface|submit|custom|model|geometry)" || true
+          javap -cp "$MC_JAR" 'net.minecraft.client.renderer.SubmitNodeCollector$CustomGeometryRenderer' 2>&1 || true
+
+          echo "=== MC: CONTAINER SCREEN & GUI GRAPHICS ==="
+          javap -p -cp "$MC_JAR" net.minecraft.client.gui.screens.inventory.AbstractContainerScreen 2>&1 | grep -iE "(class|AbstractContainerScreen\(|imageWidth|imageHeight|leftPos|topPos|extract|background|title|inventory)" || true
+          javap -cp "$MC_JAR" net.minecraft.client.gui.GuiGraphicsExtractor 2>&1 | grep -iE "(class|public )" | head -n 120 || true
+
+          echo "=== FABRIC: CREATIVE TAB ==="
+          javap -cp "$CREATIVE_JAR" net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab 2>&1 || true
+          javap -cp "$CREATIVE_JAR" net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents 2>&1 || true
+          for cls in $(jar tf "$CREATIVE_JAR" 2>/dev/null | grep 'CreativeModeTabEvents\$' | sed 's/\.class$//' | tr '/' '.'); do
+            javap -cp "$CREATIVE_JAR" "$cls" 2>&1 || true
           done
 
-          echo "=== JAVAP DETAILS ==="
-          MC_CLIENT_JAR=""
-          MC_SERVER_JAR=""
-          while IFS= read -r j; do
-            [ -f "$j" ] || continue
-            if [ -z "$MC_CLIENT_JAR" ] && jar tf "$j" 2>/dev/null | grep -q "^net/minecraft/client/renderer/entity/layers/RenderLayer.class$"; then
-              MC_CLIENT_JAR="$j"
-            fi
-            if [ -z "$MC_SERVER_JAR" ] && jar tf "$j" 2>/dev/null | grep -q "^net/minecraft/server/level/ServerPlayer.class$"; then
-              MC_SERVER_JAR="$j"
-            fi
-          done < <(echo "$JARS" | grep -iE "minecraft" || true)
+          echo "=== FABRIC: KEY MAPPING ==="
+          javap -cp "$KEY_JAR" net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper 2>&1 || true
 
-          if [ -n "$MC_SERVER_JAR" ]; then
-            echo "MC_SERVER_JAR=$MC_SERVER_JAR"
-            javap -cp "$MC_SERVER_JAR" net.minecraft.world.entity.OwnableEntity 2>&1 || true
-            javap -cp "$MC_SERVER_JAR" net.minecraft.server.level.ServerPlayer 2>&1 | grep -iE "(message|overlay|system|display)" || true
-            javap -cp "$MC_SERVER_JAR" net.minecraft.world.entity.player.Player 2>&1 | grep -iE "(message|overlay|system|display)" || true
-          fi
+          echo "=== FABRIC: RENDER LAYER & HUD ==="
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback 2>&1 || true
+          javap -cp "$RENDER_JAR" 'net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback$RegistrationHelper' 2>&1 || true
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement 2>&1 || true
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry 2>&1 || true
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements 2>&1 || true
 
-          if [ -n "$MC_CLIENT_JAR" ]; then
-            echo "MC_CLIENT_JAR=$MC_CLIENT_JAR"
-            javap -cp "$MC_CLIENT_JAR" net.minecraft.client.gui.screens.inventory.AbstractContainerScreen 2>&1 | grep -iE "(imageWidth|imageHeight|renderBg|renderLabels|extract|render\()" || true
-            javap -cp "$MC_CLIENT_JAR" net.minecraft.client.renderer.entity.layers.RenderLayer 2>&1 || true
-          fi
+          echo "=== FABRIC: LEVEL RENDER EVENTS ==="
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents 2>&1 || true
+          for cls in $(jar tf "$RENDER_JAR" 2>/dev/null | grep 'LevelRenderEvents\$' | sed 's/\.class$//' | tr '/' '.'); do
+            javap -cp "$RENDER_JAR" "$cls" 2>&1 || true
+          done
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext 2>&1 || true
+          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.AbstractLevelRenderContext 2>&1 || true
 
-          NET_JAR=$(echo "$JARS" | grep -iE "fabric-networking-api" | head -n 1 || true)
-          if [ -n "$NET_JAR" ]; then
-            echo "NET_JAR=$NET_JAR"
-            javap -cp "$NET_JAR" net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry 2>&1 || true
-          fi
+      - name: Print 9 failing Java files
+        if: always()
+        run: |
+          for f in \
+            src/main/java/com/biznpp/kiaura/network/ModPackets.java \
+            src/main/java/com/biznpp/kiaura/item/ModItems.java \
+            src/main/java/com/biznpp/kiaura/item/AuraItem.java \
+            src/main/java/com/biznpp/kiaura/server/AuraServerHandler.java \
+            src/main/java/com/biznpp/kiaura/client/KiAuraClient.java \
+            src/main/java/com/biznpp/kiaura/client/screen/AuraSlotScreen.java \
+            src/main/java/com/biznpp/kiaura/client/render/AuraHudOverlay.java \
+            src/main/java/com/biznpp/kiaura/client/render/AuraRenderLayer.java \
+            src/main/java/com/biznpp/kiaura/client/render/ShockwaveRenderer.java; do
+            echo "===== FILE: $f ====="
+            cat "$f" || true
+          done
 
       - name: Upload built JAR
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: KiAura-26.1.2-jar
