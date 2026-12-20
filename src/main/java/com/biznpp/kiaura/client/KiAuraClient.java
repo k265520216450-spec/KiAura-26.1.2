@@ -14,11 +14,12 @@ import com.biznpp.kiaura.network.ShockwaveVisualPayload;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
@@ -35,18 +36,20 @@ public class KiAuraClient implements ClientModInitializer {
     public void onInitializeClient() {
         MenuScreens.register(ModMenus.AURA_SLOT_MENU, AuraSlotScreen::new);
 
-        SHOCKWAVE_KEY = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        KeyMapping.Category keyCategory = KeyMapping.Category.register(KiAuraMod.id("keys"));
+
+        SHOCKWAVE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.kiaura.shockwave",
             InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_G,
-            KeyMapping.Category.register(KiAuraMod.id("keys"))
+            keyCategory
         ));
 
-        OPEN_SLOT_KEY = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        OPEN_SLOT_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.kiaura.open_slot",
             InputConstants.Type.KEYSYM,
             GLFW.GLFW_KEY_O,
-            KeyMapping.Category.register(KiAuraMod.id("keys"))
+            keyCategory
         ));
 
         ClientPlayNetworking.registerGlobalReceiver(ShockwaveVisualPayload.TYPE, (payload, context) ->
@@ -95,7 +98,7 @@ public class KiAuraClient implements ClientModInitializer {
             }
         });
 
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(ShockwaveRenderer::render);
-        HudRenderCallback.EVENT.register(AuraHudOverlay::render);
+        LevelRenderEvents.COLLECT_SUBMITS.register(ShockwaveRenderer::render);
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, KiAuraMod.id("aura_hud"), AuraHudOverlay::render);
     }
 }

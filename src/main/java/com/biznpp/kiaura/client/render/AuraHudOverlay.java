@@ -6,7 +6,7 @@ import com.biznpp.kiaura.aura.AuraTier;
 import com.biznpp.kiaura.item.ModItems;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.Optional;
 
@@ -16,7 +16,7 @@ import java.util.Optional;
 public final class AuraHudOverlay {
     private AuraHudOverlay() {}
 
-    public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    public static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
 
@@ -38,7 +38,7 @@ public final class AuraHudOverlay {
         graphics.fill(x, y + h - 1, x + w, y + h, 0x88485578);
 
         // Item icon
-        graphics.renderItem(ModItems.stackForTier(tier), x + 6, y + 8);
+        graphics.item(ModItems.stackForTier(tier), x + 6, y + 8);
 
         // Label + status
         String title = switch (tier) {
@@ -47,7 +47,7 @@ public final class AuraHudOverlay {
             case DIAMOND -> "DIAMOND";
             case NETHERITE -> "NETHERITE";
         };
-        graphics.drawString(mc.font, title, x + 28, y + 6, 0xFFFFFFFF, false);
+        graphics.text(mc.font, title, x + 28, y + 6, 0xFFFFFFFF, false);
 
         // Cooldown bar for [G]
         int barX = x + 28;
@@ -62,6 +62,6 @@ public final class AuraHudOverlay {
         graphics.fill(barX, barY, barX + fillW, barY + barH, fillColor);
 
         String cdText = remain <= 0.0f ? "[G]" : String.format("%.1fs", data.cooldownTicks() / 20.0f);
-        graphics.drawString(mc.font, cdText, x + 28 + barW - mc.font.width(cdText), y + 6, remain <= 0.0f ? (0xFF000000 | tier.accentColor) : 0xFFCCCCCC, false);
+        graphics.text(mc.font, cdText, x + 28 + barW - mc.font.width(cdText), y + 6, remain <= 0.0f ? (0xFF000000 | tier.accentColor) : 0xFFCCCCCC, false);
     }
 }

@@ -4,7 +4,7 @@ import com.biznpp.kiaura.KiAuraMod;
 import com.biznpp.kiaura.aura.AuraTier;
 import com.biznpp.kiaura.item.AuraItem;
 import com.biznpp.kiaura.menu.AuraSlotMenu;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -25,7 +25,7 @@ public class AuraSlotScreen extends AbstractContainerScreen<AuraSlotMenu> {
     }
 
     @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    protected void renderBg(GuiGraphicsExtractor graphics, float partialTick, int mouseX, int mouseY) {
         graphics.blit(RenderPipelines.GUI_TEXTURED, BG_TEX, this.leftPos, this.topPos, 0.0f, 0.0f, this.imageWidth, this.imageHeight, 176, 166);
 
         // Draw subtle empty-slot silhouette when no aura is equipped
@@ -40,23 +40,23 @@ public class AuraSlotScreen extends AbstractContainerScreen<AuraSlotMenu> {
         if (equipped.getItem() instanceof AuraItem auraItem) {
             AuraTier t = auraItem.getTier();
             int accent = 0xFF000000 | t.midColor;
-            graphics.drawString(this.font, equipped.getHoverName(), sx, sy, accent, false);
-            graphics.drawString(this.font, String.format("HP +%d | ATK +%d", (int) t.bonusHealth, (int) t.bonusAttackDamage), sx, sy + 12, 0xFFE2E8F5, false);
-            graphics.drawString(this.font, String.format("SPD +%d%% | Fly %.2fx", (int) (t.bonusSpeedMultiplier * 100), t.flySpeed / 0.05f), sx, sy + 23, 0xFFB8C4DC, false);
-            graphics.drawString(this.font, String.format("[G] %d DMG / %dm", (int) t.shockwaveDamage, (int) t.shockwaveRadius), sx, sy + 34, 0xFFFFD86B, false);
+            graphics.text(this.font, equipped.getHoverName(), sx, sy, accent, false);
+            graphics.text(this.font, String.format("HP +%d | ATK +%d", (int) t.bonusHealth, (int) t.bonusAttackDamage), sx, sy + 12, 0xFFE2E8F5, false);
+            graphics.text(this.font, String.format("SPD +%d%% | Fly %.2fx", (int) (t.bonusSpeedMultiplier * 100), t.flySpeed / 0.05f), sx, sy + 23, 0xFFB8C4DC, false);
+            graphics.text(this.font, String.format("[G] %d DMG / %dm", (int) t.shockwaveDamage, (int) t.shockwaveRadius), sx, sy + 34, 0xFFFFD86B, false);
         } else {
-            graphics.drawString(this.font, "Chua lap Aura", sx, sy + 10, 0xFF9AA5BE, false);
-            graphics.drawString(this.font, "Keo Aura vao o trai", sx, sy + 23, 0xFF6D7891, false);
+            graphics.text(this.font, "Chua lap Aura", sx, sy + 10, 0xFF9AA5BE, false);
+            graphics.text(this.font, "Keo Aura vao o trai", sx, sy + 23, 0xFF6D7891, false);
         }
     }
 
     @Override
-    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFEAF0FF, false);
+    protected void renderLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        graphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFFEAF0FF, false);
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
         this.renderTooltip(graphics, mouseX, mouseY);
     }

@@ -5,9 +5,9 @@ import com.biznpp.kiaura.aura.AuraTier;
 import com.biznpp.kiaura.client.AuraClientState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -26,19 +26,16 @@ public final class ShockwaveRenderer {
 
     private ShockwaveRenderer() {}
 
-    public static void render(WorldRenderContext context) {
+    public static void render(LevelRenderContext context) {
         List<AuraClientState.ActiveShockwave> waves = AuraClientState.getActiveShockwaves();
         if (waves.isEmpty()) return;
 
-        PoseStack poseStack = context.matrices();
-        MultiBufferSource consumers = context.consumers();
-        if (poseStack == null || consumers == null) return;
+        PoseStack poseStack = context.poseStack();
+        SubmitNodeCollector collector = context.submitNodeCollector();
+        if (poseStack == null || collector == null) return;
 
-        Vec3 cam = context.worldState().cameraRenderState.pos;
+        Vec3 cam = context.levelState().cameraRenderState.pos;
         long now = System.currentTimeMillis();
-
-        VertexConsumer ringVc = consumers.getBuffer(RenderType.entityTranslucentEmissive(SHOCKWAVE_TEX));
-        VertexConsumer beamVc = consumers.getBuffer(RenderType.entityTranslucentEmissive(FLAME_TEX));
 
         for (AuraClientState.ActiveShockwave wave : waves) {
             float t = wave.progress(now);
@@ -48,21 +45,25 @@ public final class ShockwaveRenderer {
 
             poseStack.pushPose();
             poseStack.translate(wave.x() - cam.x, wave.y() - cam.y, wave.z() - cam.z);
-            Matrix4f m = poseStack.last().pose();
 
-            // 1. Vong song xung kich chinh (horizontal ring 12/22/35/50 blocks!)
-            drawHorizontalRing(ringVc, m, radius, 0.15f, tier.midColor, 0.95f * fade);
-            drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, tier.coreColor, 0.72f * fade);
+            collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(SHOCKWAVE_TEX), (pose, ringVc) -> {
+                Matrix4f m = pose.pose();
+                // 1. Vong song xung kich chinh (horizontal ring 12/22/35/50 blocks!)
+                drawHorizontalRing(ringVc, m, radius, 0.15f, tier.midColor, 0.95f * fade);
+                drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, tier.coreColor, 0.72f * fade);
 
-            // 2. Vong song thu 2 nho len thanh vom 3D ban cau
-            drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, tier.outerColor, 0.55f * fade);
-            drawVerticalDomeRibbon(ringVc, m, radius, 2.2f + tier.ordinal() * 1.4f, tier.midColor, 0.62f * fade, 24);
+                // 2. Vong song thu 2 nho len thanh vom 3D ban cau
+                drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, tier.outerColor, 0.55f * fade);
+                drawVerticalDomeRibbon(ringVc, m, radius, 2.2f + tier.ordinal() * 1.4f, tier.midColor, 0.62f * fade, 24);
+            });
 
             // 3. Cot sang ban thang len troi cho Diamond & Netherite
             if (tier.ordinal() >= AuraTier.DIAMOND.ordinal() && t < 0.65f) {
                 float pillarAlpha = (1.0f - t / 0.65f) * 0.7f;
                 float pillarW = (1.2f + tier.ordinal() * 0.65f) * (1.0f - t * 0.45f);
-                drawPillar(beamVc, m, pillarW, 28.0f + tier.ordinal() * 18.0f, tier.accentColor, pillarAlpha);
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, beamVc) ->
+                    drawPillar(beamVc, pose.pose(), pillarW, 28.0f + tier.ordinal() * 18.0f, tier.accentColor, pillarAlpha)
+                );
             }
 
             poseStack.popPose();

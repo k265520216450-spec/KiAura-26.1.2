@@ -2,7 +2,7 @@ package com.biznpp.kiaura.item;
 
 import com.biznpp.kiaura.KiAuraMod;
 import com.biznpp.kiaura.aura.AuraTier;
-import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -26,7 +26,7 @@ public final class ModItems {
     public static final CreativeModeTab KIAURA_TAB = Registry.register(
         BuiltInRegistries.CREATIVE_MODE_TAB,
         KiAuraMod.id("tab"),
-        FabricItemGroup.builder()
+        FabricCreativeModeTab.builder()
             .title(Component.translatable("itemGroup.kiaura.tab"))
             .icon(() -> new ItemStack(NETHERITE_AURA))
             .displayItems((params, output) -> {
