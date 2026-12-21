@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Renders expanding 3D shockwave rings, energy domes, and skyward light pillars
- * when any player triggers [G] Shockwave Burst.
+ * for [G] Shockwave bursts (small [F] charge pulses skip the skyward pillar).
  */
 public final class ShockwaveRenderer {
     private static final Identifier SHOCKWAVE_TEX = KiAuraMod.id("textures/effect/aura_shockwave.png");
@@ -48,18 +48,14 @@ public final class ShockwaveRenderer {
 
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(SHOCKWAVE_TEX), (pose, ringVc) -> {
                 Matrix4f m = pose.pose();
-                // 1. Vong song xung kich chinh (horizontal ring 12/22/35/50 blocks!)
-                drawHorizontalRing(ringVc, m, radius, 0.15f, tier.midColor, 0.95f * fade);
-                drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, tier.coreColor, 0.72f * fade);
-
-                // 2. Vong song thu 2 nho len thanh vom 3D ban cau
-                drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, tier.outerColor, 0.55f * fade);
-                drawVerticalDomeRibbon(ringVc, m, radius, 2.2f + tier.ordinal() * 1.4f, tier.midColor, 0.62f * fade, 24);
+                drawHorizontalRing(ringVc, m, radius, 0.15f, tier.midColor, 0.85f * fade);
+                drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, tier.coreColor, 0.58f * fade);
+                drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, tier.outerColor, 0.52f * fade);
+                drawVerticalDomeRibbon(ringVc, m, radius, (wave.maxRadius() < 10.0f ? 1.6f : 2.2f + tier.ordinal() * 1.4f), tier.midColor, 0.58f * fade, 24);
             });
 
-            // 3. Cot sang ban thang len troi cho Diamond & Netherite
-            if (tier.ordinal() >= AuraTier.DIAMOND.ordinal() && t < 0.65f) {
-                float pillarAlpha = (1.0f - t / 0.65f) * 0.7f;
+            if (wave.maxRadius() >= 10.0f && tier.ordinal() >= AuraTier.DIAMOND.ordinal() && t < 0.65f) {
+                float pillarAlpha = (1.0f - t / 0.65f) * 0.65f;
                 float pillarW = (1.2f + tier.ordinal() * 0.65f) * (1.0f - t * 0.45f);
                 collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, beamVc) ->
                     drawPillar(beamVc, pose.pose(), pillarW, 28.0f + tier.ordinal() * 18.0f, tier.accentColor, pillarAlpha)
@@ -97,7 +93,6 @@ public final class ShockwaveRenderer {
 
     private static void drawPillar(VertexConsumer vc, Matrix4f m, float halfW, float h, int rgb, float alpha) {
         float r = AuraTier.red(rgb), g = AuraTier.green(rgb), b = AuraTier.blue(rgb);
-        // Crossed quads so beam looks volumetric from all angles
         vc.addVertex(m, -halfW, 0, 0).setColor(r, g, b, alpha).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
         vc.addVertex(m, halfW, 0, 0).setColor(r, g, b, alpha).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
         vc.addVertex(m, halfW, h, 0).setColor(r, g, b, 0.0f).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);

@@ -10,9 +10,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import java.util.Optional;
 
-/**
- * Compact sleek HUD badge displaying the active Aura tier and [G] Shockwave cooldown bar.
- */
 public final class AuraHudOverlay {
     private AuraHudOverlay() {}
 
@@ -27,41 +24,51 @@ public final class AuraHudOverlay {
         AuraTier tier = tierOpt.get();
         int screenH = mc.getWindow().getGuiScaledHeight();
         int x = 10;
-        int y = screenH - 42;
-        int w = 114;
-        int h = 32;
+        int y = screenH - 56;
+        int w = 136;
+        int h = 46;
 
-        // Sleek obsidian card with ore-colored accent line
-        graphics.fill(x, y, x + w, y + h, 0xBB10121A);
-        int borderColor = 0xFF000000 | tier.midColor;
-        graphics.fill(x, y, x + w, y + 2, borderColor);
+        graphics.fill(x, y, x + w, y + h, 0xCC10121A);
+        graphics.fill(x, y, x + w, y + 2, 0xFF000000 | tier.midColor);
         graphics.fill(x, y + h - 1, x + w, y + h, 0x88485578);
 
-        // Item icon
-        graphics.item(ModItems.stackForTier(tier), x + 6, y + 8);
+        graphics.item(ModItems.stackForTier(tier), x + 6, y + 14);
 
-        // Label + status
         String title = switch (tier) {
-            case IRON -> "IRON AURA";
-            case GOLD -> "GOLD AURA";
+            case IRON -> "IRON";
+            case GOLD -> "GOLD";
             case DIAMOND -> "DIAMOND";
             case NETHERITE -> "NETHERITE";
         };
-        graphics.text(mc.font, title, x + 28, y + 6, 0xFFFFFFFF, false);
-
-        // Cooldown bar for [G]
-        int barX = x + 28;
-        int barY = y + 19;
-        int barW = 78;
-        int barH = 6;
-        graphics.fill(barX, barY, barX + barW, barY + barH, 0xFF222532);
+        graphics.text(mc.font, title, x + 28, y + 5, 0xFFFFFFFF, false);
 
         float remain = data.cooldownProgress();
-        int fillW = (int) (barW * (1.0f - remain));
-        int fillColor = remain <= 0.0f ? (0xFF000000 | tier.midColor) : 0xFF8892AA;
-        graphics.fill(barX, barY, barX + fillW, barY + barH, fillColor);
-
         String cdText = remain <= 0.0f ? "[G]" : String.format("%.1fs", data.cooldownTicks() / 20.0f);
-        graphics.text(mc.font, cdText, x + 28 + barW - mc.font.width(cdText), y + 6, remain <= 0.0f ? (0xFF000000 | tier.accentColor) : 0xFFCCCCCC, false);
+        graphics.text(mc.font, cdText, x + w - 8 - mc.font.width(cdText), y + 5,
+            remain <= 0.0f ? (0xFF000000 | tier.accentColor) : 0xFFCCCCCC, false);
+
+        // [G] Cooldown bar
+        int barX = x + 28;
+        int barW = w - 36;
+        graphics.fill(barX, y + 16, barX + barW, y + 21, 0xFF222532);
+        int fillW = (int) (barW * (1.0f - remain));
+        graphics.fill(barX, y + 16, barX + fillW, y + 21,
+            remain <= 0.0f ? (0xFF000000 | tier.midColor) : 0xFF8892AA);
+
+        // [F] Ki charge bar
+        float chargeRatio = data.chargeRatio(tier);
+        graphics.fill(barX, y + 25, barX + barW, y + 30, 0xFF222532);
+        int chargeW = (int) (barW * chargeRatio);
+        int chargeColor = data.charging() ? (0xFF000000 | tier.accentColor) : (0xFF000000 | tier.coreColor);
+        graphics.fill(barX, y + 25, barX + chargeW, y + 30, chargeColor);
+
+        // Bottom status line: [F] steps + [R] barrier
+        String kiLabel = String.format("[F] x%d", data.chargeSteps());
+        graphics.text(mc.font, kiLabel, barX, y + 34,
+            data.charging() ? (0xFF000000 | tier.accentColor) : 0xFFD0D8EA, false);
+
+        String barrierLabel = data.barrierEnabled() ? "[R] ON" : "[R] OFF";
+        graphics.text(mc.font, barrierLabel, x + w - 8 - mc.font.width(barrierLabel), y + 34,
+            data.barrierEnabled() ? 0xFF55FF88 : 0xFF7D8599, false);
     }
 }

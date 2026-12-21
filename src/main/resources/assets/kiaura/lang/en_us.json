@@ -7,14 +7,20 @@
   "key.categories.kiaura": "Ki Aura",
   "key.kiaura.shockwave": "Trigger Aura Shockwave",
   "key.kiaura.open_slot": "Open Aura Equipment Slot",
+  "key.kiaura.charge": "Hold to Charge Ki",
+  "key.kiaura.barrier": "Toggle Repel Barrier",
   "container.kiaura.aura_slot": "Aura Equipment Slot",
   "message.kiaura.equipped": "§aEquipped %s§a!",
   "message.kiaura.unequipped": "§7Unequipped Aura.",
   "message.kiaura.cooldown": "§eShockwave ready in: §f%.1fs",
   "message.kiaura.no_aura": "§cNo Aura equipped! Press [O] to open the Aura Slot.",
+  "message.kiaura.barrier_on": "§aBarrier [R]: ON §7(%.1f blocks)",
+  "message.kiaura.barrier_off": "§7Barrier [R]: OFF",
+  "message.kiaura.charge_released": "§6Ki Lv.%d §7| §c+%d DMG §7| §bFly x%.2f",
   "tooltip.kiaura.equip_hint": "§7Right-click to equip into Aura Slot (or press §f[O]§7)",
   "tooltip.kiaura.shockwave": "§e[G] Shockwave: §f%d DMG §7• §b%d blocks",
   "tooltip.kiaura.stats": "§aHP +%d §7| §cATK +%d §7| §fSPD +%d%%",
-  "tooltip.kiaura.flight": "§dFree Flight (double-tap Space) §7• Speed x%.2f",
-  "tooltip.kiaura.knockback": "§7Ambient enemy knockback (%.1f blocks)"
+  "tooltip.kiaura.flight": "§dSuperman Flight (double Space + Sprint breaks terrain) §7• x%.2f+",
+  "tooltip.kiaura.knockback": "§a[R] Toggle mob/animal barrier §7(%.1f blocks)",
+  "tooltip.kiaura.charge": "§6Hold [F] Charge Ki: §f+%d DMG/0.5s §7(max Lv.%d)"
 }

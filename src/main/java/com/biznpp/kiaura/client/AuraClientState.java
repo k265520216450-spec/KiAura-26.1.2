@@ -22,7 +22,6 @@ public final class AuraClientState {
 
         public float currentRadius(long nowMs) {
             float t = progress(nowMs);
-            // Ease-out cubic: bung cuc nhanh luc dau, tan em o bien
             float eased = 1.0f - (float) Math.pow(1.0 - t, 3.0);
             return maxRadius * eased;
         }
@@ -34,9 +33,15 @@ public final class AuraClientState {
     private AuraClientState() {}
 
     public static void addShockwave(double x, double y, double z, AuraTier tier, float maxRadius) {
-        long duration = 900L + tier.ordinal() * 240L;
+        boolean isChargePulse = maxRadius < 10.0f;
+        long duration = isChargePulse ? 520L : (900L + tier.ordinal() * 240L);
         SHOCKWAVES.add(new ActiveShockwave(x, y, z, tier, maxRadius, System.currentTimeMillis(), duration));
-        shakeTrauma = Math.min(1.0f, shakeTrauma + 0.35f + tier.ordinal() * 0.2f);
+        float shakeBoost = isChargePulse ? 0.12f : (0.35f + tier.ordinal() * 0.2f);
+        shakeTrauma = Math.min(1.0f, shakeTrauma + shakeBoost);
+    }
+
+    public static void bumpShake(float targetMin) {
+        shakeTrauma = Math.max(shakeTrauma, Math.min(0.65f, targetMin));
     }
 
     public static List<ActiveShockwave> getActiveShockwaves() {

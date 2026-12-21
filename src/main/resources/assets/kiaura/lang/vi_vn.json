@@ -7,14 +7,20 @@
   "key.categories.kiaura": "Ki Aura",
   "key.kiaura.shockwave": "Phát Sóng Xung Kích Aura",
   "key.kiaura.open_slot": "Mở Khe Trang Bị Aura",
+  "key.kiaura.charge": "Giữ Để Ngồi Vận Ki",
+  "key.kiaura.barrier": "Bật/Tắt Rào Chắn Đẩy Lùi",
   "container.kiaura.aura_slot": "Khe Trang Bị Aura",
   "message.kiaura.equipped": "§aĐã trang bị %s§a!",
   "message.kiaura.unequipped": "§7Đã tháo Aura.",
   "message.kiaura.cooldown": "§eSóng Xung Kích hồi sau: §f%.1fs",
   "message.kiaura.no_aura": "§cBạn chưa trang bị Aura nào! Nhấn [O] để lắp.",
+  "message.kiaura.barrier_on": "§aRào chắn [R]: BẬT §7(%.1f block)",
+  "message.kiaura.barrier_off": "§7Rào chắn [R]: TẮT",
+  "message.kiaura.charge_released": "§6Vận Ki cấp %d §7| §c+%d DMG §7| §bBay x%.2f",
   "tooltip.kiaura.equip_hint": "§7Chuột phải để lắp vào Khe Aura (hoặc nhấn §f[O]§7)",
   "tooltip.kiaura.shockwave": "§e[G] Sóng Xung Kích: §f%d DMG §7• §b%d block",
   "tooltip.kiaura.stats": "§aMáu +%d §7| §cSát thương +%d §7| §fTốc độ +%d%%",
-  "tooltip.kiaura.flight": "§dBay tự do (nhấn đúp Space) §7• Tốc độ bay x%.2f",
-  "tooltip.kiaura.knockback": "§7Đẩy lùi kẻ địch quanh thân (%.1f block)"
+  "tooltip.kiaura.flight": "§dBay siêu nhân (đúp Space + Sprint phá block) §7• Bay x%.2f+",
+  "tooltip.kiaura.knockback": "§a[R] Bật/tắt rào chắn thú & quái §7(%.1f block)",
+  "tooltip.kiaura.charge": "§6Giữ [F] vận Ki: §f+%d DMG/0.5s §7(tối đa %d cấp)"
 }

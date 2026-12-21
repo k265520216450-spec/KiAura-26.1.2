@@ -7,38 +7,42 @@ import java.util.Optional;
 public enum AuraTier {
     IRON(
         "iron_aura",
-        50.0f, 12.0, 160,
+        50.0f, 12.0, 120,
         8.0, 4.0, 0.20, 0.055f,
-        3.0, 0.55, 0.15,
-        2, 2.15f, 0, 0,
-        0xFFFFFF, 0xDCE6F2, 0x8FA6BE, 0xEBF5FF,
+        1.0, 0.15,
+        200, 3.0f, 0.5, 0.003f,
+        2, 2.35f, 0,
+        0xB8D4F2, 0x5682BA, 0x26446E, 0x82B4EC, 0x162942,
         Rarity.UNCOMMON, false, false, false
     ),
     GOLD(
         "gold_aura",
-        100.0f, 22.0, 200,
+        100.0f, 22.0, 160,
         16.0, 8.0, 0.35, 0.075f,
-        4.0, 0.85, 0.30,
-        3, 2.45f, 0, 1,
-        0xFFF9CC, 0xFFD22B, 0xFF8000, 0xFFE866,
+        1.7, 0.30,
+        260, 5.0f, 1.0, 0.0045f,
+        3, 2.70f, 0,
+        0xFFB300, 0xE66400, 0x9E2600, 0xFFD000, 0x6E1000,
         Rarity.RARE, false, false, false
     ),
     DIAMOND(
         "diamond_aura",
-        150.0f, 35.0, 240,
+        150.0f, 35.0, 200,
         30.0, 15.0, 0.55, 0.10f,
-        5.5, 1.20, 0.55,
-        4, 2.85f, 3, 1,
-        0xECFFFF, 0x2EF2FF, 0x0070DB, 0xB8FFFF,
+        2.4, 0.55,
+        320, 8.0f, 1.5, 0.006f,
+        4, 3.15f, 3,
+        0x00CFFF, 0x006CE6, 0x002B80, 0x00EAFF, 0x00144A,
         Rarity.EPIC, false, true, false
     ),
     NETHERITE(
         "netherite_aura",
-        200.0f, 50.0, 300,
+        200.0f, 50.0, 260,
         50.0, 25.0, 0.80, 0.13f,
-        7.5, 1.65, 0.90,
-        5, 3.30f, 6, 2,
-        0xFFE29A, 0xA63DFF, 0xFF4500, 0xFFD54F,
+        3.0, 0.90,
+        400, 12.0f, 2.5, 0.008f,
+        5, 3.65f, 6,
+        0x8F1AFF, 0x4E00B8, 0xB80E00, 0xFF4D00, 0x20002E,
         Rarity.EPIC, true, true, true
     );
 
@@ -50,17 +54,20 @@ public enum AuraTier {
     public final double bonusAttackDamage;
     public final double bonusSpeedMultiplier;
     public final float flySpeed;
-    public final double knockbackRadius;
-    public final double knockbackStrength;
+    public final double barrierRadius;
     public final double knockbackResistance;
+    public final int maxChargeTicks;
+    public final float chargeDamageStep;
+    public final double chargeAttackStep;
+    public final float chargeFlySpeedStep;
     public final int flameLayers;
     public final float flameHeight;
     public final int lightningArcs;
-    public final int runeCircles;
     public final int coreColor;
     public final int midColor;
     public final int outerColor;
     public final int accentColor;
+    public final int deepColor;
     public final Rarity rarity;
     public final boolean fireResistant;
     public final boolean slowsEnemies;
@@ -75,17 +82,20 @@ public enum AuraTier {
         double bonusAttackDamage,
         double bonusSpeedMultiplier,
         float flySpeed,
-        double knockbackRadius,
-        double knockbackStrength,
+        double barrierRadius,
         double knockbackResistance,
+        int maxChargeTicks,
+        float chargeDamageStep,
+        double chargeAttackStep,
+        float chargeFlySpeedStep,
         int flameLayers,
         float flameHeight,
         int lightningArcs,
-        int runeCircles,
         int coreColor,
         int midColor,
         int outerColor,
         int accentColor,
+        int deepColor,
         Rarity rarity,
         boolean fireResistant,
         boolean slowsEnemies,
@@ -99,17 +109,20 @@ public enum AuraTier {
         this.bonusAttackDamage = bonusAttackDamage;
         this.bonusSpeedMultiplier = bonusSpeedMultiplier;
         this.flySpeed = flySpeed;
-        this.knockbackRadius = knockbackRadius;
-        this.knockbackStrength = knockbackStrength;
+        this.barrierRadius = barrierRadius;
         this.knockbackResistance = knockbackResistance;
+        this.maxChargeTicks = maxChargeTicks;
+        this.chargeDamageStep = chargeDamageStep;
+        this.chargeAttackStep = chargeAttackStep;
+        this.chargeFlySpeedStep = chargeFlySpeedStep;
         this.flameLayers = flameLayers;
         this.flameHeight = flameHeight;
         this.lightningArcs = lightningArcs;
-        this.runeCircles = runeCircles;
         this.coreColor = coreColor;
         this.midColor = midColor;
         this.outerColor = outerColor;
         this.accentColor = accentColor;
+        this.deepColor = deepColor;
         this.rarity = rarity;
         this.fireResistant = fireResistant;
         this.slowsEnemies = slowsEnemies;
@@ -129,4 +142,14 @@ public enum AuraTier {
     public static float red(int rgb) { return ((rgb >> 16) & 0xFF) / 255.0f; }
     public static float green(int rgb) { return ((rgb >> 8) & 0xFF) / 255.0f; }
     public static float blue(int rgb) { return (rgb & 0xFF) / 255.0f; }
+
+    public static int lerpColor(int rgbA, int rgbB, float t) {
+        float c = Math.max(0.0f, Math.min(1.0f, t));
+        int rA = (rgbA >> 16) & 0xFF, gA = (rgbA >> 8) & 0xFF, bA = rgbA & 0xFF;
+        int rB = (rgbB >> 16) & 0xFF, gB = (rgbB >> 8) & 0xFF, bB = rgbB & 0xFF;
+        int r = Math.round(rA + (rB - rA) * c);
+        int g = Math.round(gA + (gB - gA) * c);
+        int b = Math.round(bA + (bB - bA) * c);
+        return (r << 16) | (g << 8) | b;
+    }
 }

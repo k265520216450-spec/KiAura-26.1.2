@@ -13,6 +13,8 @@ public final class ModPackets {
     public static void registerCommon() {
         PayloadTypeRegistry.serverboundPlay().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(OpenAuraMenuPayload.TYPE, OpenAuraMenuPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ChargeStatePayload.TYPE, ChargeStatePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ToggleBarrierPayload.TYPE, ToggleBarrierPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ShockwavePayload.TYPE, (payload, context) ->
@@ -24,6 +26,14 @@ public final class ModPackets {
                 (containerId, playerInv, player) -> new AuraSlotMenu(containerId, playerInv),
                 Component.translatable("container.kiaura.aura_slot")
             )))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ChargeStatePayload.TYPE, (payload, context) ->
+            context.server().execute(() -> AuraServerHandler.setCharging(context.player(), payload.charging()))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(ToggleBarrierPayload.TYPE, (payload, context) ->
+            context.server().execute(() -> AuraServerHandler.toggleBarrier(context.player()))
         );
     }
 }

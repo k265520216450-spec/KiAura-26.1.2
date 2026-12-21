@@ -84,18 +84,9 @@ public class AuraItem extends Item {
             (int) tier.bonusAttackDamage,
             (int) Math.round(tier.bonusSpeedMultiplier * 100.0)
         ));
-        tooltip.accept(Component.translatable(
-            "tooltip.kiaura.flight",
-            tier.flySpeed / 0.05f
-        ));
-        tooltip.accept(Component.translatable(
-            "tooltip.kiaura.knockback",
-            tier.knockbackRadius
-        ));
-        tooltip.accept(Component.translatable(
-            "tooltip.kiaura.shockwave",
-            (int) tier.shockwaveDamage,
-            (int) tier.shockwaveRadius
-        ));
+        tooltip.accept(Component.translatable("tooltip.kiaura.flight", tier.flySpeed / 0.05f));
+        tooltip.accept(Component.translatable("tooltip.kiaura.knockback", tier.barrierRadius));
+        tooltip.accept(Component.translatable("tooltip.kiaura.charge", (int) tier.chargeDamageStep, tier.maxChargeTicks / 10));
+        tooltip.accept(Component.translatable("tooltip.kiaura.shockwave", (int) tier.shockwaveDamage, (int) tier.shockwaveRadius));
     }
 }

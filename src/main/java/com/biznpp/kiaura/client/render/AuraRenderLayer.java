@@ -2,6 +2,7 @@ package com.biznpp.kiaura.client.render;
 
 import com.biznpp.kiaura.KiAuraMod;
 import com.biznpp.kiaura.aura.AuraAttachments;
+import com.biznpp.kiaura.aura.AuraData;
 import com.biznpp.kiaura.aura.AuraTier;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -17,22 +18,19 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.Optional;
 import java.util.Random;
 
 /**
- * Multi-layer Dragon Ball Goku-style Ki Aura renderer:
- * 1) Multi-layer surging upward flame ribbons around the body (additive/emissive glow)
- * 2) Rotating ground energy ring pulsing underneath the player's feet
- * 3) Arcane tilted rune circles orbiting Gold/Diamond/Netherite users
- * 4) Procedural crackling lightning arcs for Diamond & Netherite
+ * Deeper, blazing Dragon Ball-style Ki Aura renderer (no tilted rune circles).
+ * Clears view completely in first person and erupts dramatically with Ki charge [F].
  */
 public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel> extends RenderLayer<S, M> {
     private static final Identifier FLAME_TEX = KiAuraMod.id("textures/effect/aura_flame_strip.png");
     private static final Identifier GROUND_RING_TEX = KiAuraMod.id("textures/effect/aura_ground_ring.png");
-    private static final Identifier RUNE_TEX = KiAuraMod.id("textures/effect/aura_rune_circle.png");
     private static final int FULL_BRIGHT = 0x00F000F0;
 
     public AuraRenderLayer(RenderLayerParent<S, M> parent) {
@@ -47,80 +45,102 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
         Entity entity = mc.level.getEntity(state.id);
         if (!(entity instanceof AbstractClientPlayer player)) return;
 
-        Optional<AuraTier> tierOpt = AuraAttachments.get(player).tier();
+        AuraData data = AuraAttachments.get(player);
+        Optional<AuraTier> tierOpt = data.tier();
         if (tierOpt.isEmpty()) return;
 
         AuraTier tier = tierOpt.get();
+        boolean charging = data.charging();
+        float chargeRatio = data.chargeRatio(tier);
+        float time = (player.tickCount + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false))
+            * (0.08f + chargeRatio * 0.09f + (charging ? 0.04f : 0.0f));
+
         boolean isFirstPersonSelf = (player == mc.player && mc.options.getCameraType().isFirstPerson());
-        float opacityScale = isFirstPersonSelf ? 0.16f : 1.0f;
+        if (isFirstPersonSelf) {
+            if (player.getXRot() > 45.0f) {
+                poseStack.pushPose();
+                poseStack.translate(0.0f, 1.48f, 0.0f);
+                renderGroundRing(poseStack, nodeCollector, tier, time, 0.14f, chargeRatio);
+                poseStack.popPose();
+            }
+            return;
+        }
 
-        float time = (player.tickCount + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false)) * 0.08f;
+        Vec3 vel = player.getDeltaMovement();
+        boolean isFastFlying = player.getAbilities().flying && (vel.x * vel.x + vel.z * vel.z > 0.04 || player.isSprinting());
 
-        // Player model coords have y=0 near head/shoulders and y=1.5 at feet
         poseStack.pushPose();
         poseStack.translate(0.0f, 1.48f, 0.0f);
 
-        // Layer 1: Vong nang luong duoi chan xoay nhip tho
-        renderGroundRing(poseStack, nodeCollector, tier, time, opacityScale);
+        renderGroundRing(poseStack, nodeCollector, tier, time, 1.0f, chargeRatio);
 
-        // Layer 2: Ngon lua khi cong Songoku boc len xoan oc quanh than
-        renderKiFlames(poseStack, nodeCollector, tier, time, opacityScale);
-
-        // Layer 3: Vong co tu xoay nghieng cho cap cao (Gold/Diamond/Netherite)
-        if (tier.runeCircles > 0) {
-            renderRuneCircles(poseStack, nodeCollector, tier, time, opacityScale);
+        if (isFastFlying) {
+            poseStack.pushPose();
+            poseStack.translate(0.0f, -0.65f, 0.0f);
+            poseStack.mulPose(Axis.XP.rotationDegrees(-24.0f));
+            poseStack.translate(0.0f, 0.65f, 0.0f);
         }
 
-        // Layer 4: Tia set giat quanh nguoi cho Diamond & Netherite
-        if (tier.lightningArcs > 0 && !isFirstPersonSelf) {
-            renderLightningArcs(poseStack, nodeCollector, tier, player.tickCount, opacityScale);
+        renderKiFlames(poseStack, nodeCollector, tier, time, 1.0f, chargeRatio, charging);
+
+        if (tier.lightningArcs > 0 || chargeRatio >= 0.35f) {
+            renderLightningArcs(poseStack, nodeCollector, tier, player.tickCount, 1.0f, chargeRatio, charging);
         }
 
+        if (isFastFlying) {
+            poseStack.popPose();
+        }
         poseStack.popPose();
     }
 
-    private void renderGroundRing(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, float time, float alphaScale) {
-        float pulse = 1.0f + 0.08f * (float) Math.sin(time * 2.4f);
-        float radius = (1.15f + tier.ordinal() * 0.34f) * pulse;
+    private void renderGroundRing(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, float time, float alphaScale, float chargeRatio) {
+        float pulse = 1.0f + (0.08f + chargeRatio * 0.12f) * (float) Math.sin(time * 2.8f);
+        float radius = (0.95f + tier.ordinal() * 0.25f + chargeRatio * 0.85f) * pulse;
+        int outerTint = AuraTier.lerpColor(tier.outerColor, tier.deepColor, chargeRatio * 0.7f);
 
         poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(time * (28.0f + tier.ordinal() * 14.0f)));
+        poseStack.mulPose(Axis.YP.rotationDegrees(time * (28.0f + tier.ordinal() * 14.0f + chargeRatio * 35.0f)));
         nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(GROUND_RING_TEX),
-            (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius, -0.02f, tier.midColor, 0.78f * alphaScale));
+            (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius, -0.02f, outerTint, (0.44f + chargeRatio * 0.2f) * alphaScale));
         poseStack.popPose();
 
-        if (tier.ordinal() >= AuraTier.GOLD.ordinal()) {
+        if (tier.ordinal() >= AuraTier.GOLD.ordinal() || chargeRatio > 0.4f) {
             poseStack.pushPose();
             poseStack.mulPose(Axis.YP.rotationDegrees(-time * (42.0f + tier.ordinal() * 12.0f)));
             nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(GROUND_RING_TEX),
-                (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius * 0.72f, 0.04f, tier.coreColor, 0.62f * alphaScale));
+                (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius * 0.68f, 0.02f, tier.midColor, (0.36f + chargeRatio * 0.16f) * alphaScale));
             poseStack.popPose();
         }
     }
 
-    private void renderKiFlames(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, float time, float alphaScale) {
+    private void renderKiFlames(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, float time, float alphaScale, float chargeRatio, boolean charging) {
+        float heightScale = 1.0f + chargeRatio * 1.15f + (charging ? 0.25f : 0.0f);
+        float widthScale = 1.0f + chargeRatio * 0.45f;
+        float radScale = 1.0f + chargeRatio * 0.55f;
+        int outerEerieColor = AuraTier.lerpColor(tier.outerColor, tier.deepColor, chargeRatio * 0.72f);
+
         for (int layer = 0; layer < tier.flameLayers; layer++) {
             float layerFrac = (float) layer / Math.max(1, tier.flameLayers - 1);
-            int color = layer == 0 ? tier.coreColor : (layer < tier.flameLayers - 1 ? tier.midColor : tier.outerColor);
-            float ringRad = 0.42f + layerFrac * (0.36f + tier.ordinal() * 0.14f);
-            float height = tier.flameHeight * (0.90f + 0.22f * layerFrac);
-            float alpha = (0.72f - layerFrac * 0.26f) * alphaScale;
-            int ribbons = 6 + layer * 2 + tier.ordinal();
+            int color = layer == 0 ? tier.coreColor : (layer < tier.flameLayers - 1 ? tier.midColor : outerEerieColor);
+            float ringRad = (0.42f + layerFrac * (0.36f + tier.ordinal() * 0.14f)) * radScale;
+            float height = tier.flameHeight * (0.95f + 0.24f * layerFrac) * heightScale;
+            float alpha = (0.86f - layerFrac * 0.22f) * alphaScale;
+            int ribbons = 6 + layer * 2 + tier.ordinal() + (charging ? 2 : 0) + (int) (chargeRatio * 2);
 
             poseStack.pushPose();
             float spinDir = (layer % 2 == 0) ? 1.0f : -1.0f;
-            poseStack.mulPose(Axis.YP.rotationDegrees(time * spinDir * (22.0f + layer * 13.0f)));
+            poseStack.mulPose(Axis.YP.rotationDegrees(time * spinDir * (24.0f + layer * 14.0f + chargeRatio * 26.0f)));
 
             for (int i = 0; i < ribbons; i++) {
                 float angleDeg = (360.0f / ribbons) * i;
-                float wave = 0.14f * (float) Math.sin(time * 5.2f + i * 1.37f + layer * 2.1f);
-                float h = height * (0.85f + 0.25f * (float) Math.sin(time * 6.5f + i * 2.1f));
-                float w = (0.34f + 0.10f * layerFrac + tier.ordinal() * 0.05f);
+                float wave = 0.16f * (float) Math.sin(time * 5.8f + i * 1.37f + layer * 2.1f);
+                float h = height * (0.84f + 0.28f * (float) Math.sin(time * 7.0f + i * 2.1f));
+                float w = (0.36f + 0.11f * layerFrac + tier.ordinal() * 0.055f) * widthScale;
 
                 poseStack.pushPose();
                 poseStack.mulPose(Axis.YP.rotationDegrees(angleDeg));
-                poseStack.translate(0.0f, 0.0f, ringRad + wave * 0.28f);
-                poseStack.mulPose(Axis.XP.rotationDegrees(-10.0f - wave * 28.0f));
+                poseStack.translate(0.0f, 0.0f, ringRad + wave * 0.3f);
+                poseStack.mulPose(Axis.XP.rotationDegrees(-12.0f - wave * 30.0f));
                 nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX),
                     (pose, vc) -> drawFlameQuad(vc, pose.pose(), w, h, color, alpha));
                 poseStack.popPose();
@@ -129,42 +149,28 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
         }
     }
 
-    private void renderRuneCircles(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, float time, float alphaScale) {
-        for (int i = 0; i < tier.runeCircles; i++) {
-            int runeColor = i == 0 ? tier.accentColor : tier.midColor;
-            float radius = 1.05f + i * 0.32f + tier.ordinal() * 0.12f;
-            poseStack.pushPose();
-            poseStack.translate(0.0f, -0.75f - i * 0.28f, 0.0f);
-            float tilt = i == 0 ? 22.0f : -34.0f;
-            poseStack.mulPose(Axis.XP.rotationDegrees(tilt));
-            poseStack.mulPose(Axis.ZP.rotationDegrees(i == 0 ? 15.0f : -20.0f));
-            poseStack.mulPose(Axis.YP.rotationDegrees(time * (i == 0 ? 55.0f : -68.0f)));
-            nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(RUNE_TEX),
-                (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius, 0.0f, runeColor, 0.65f * alphaScale));
-            poseStack.popPose();
-        }
-    }
+    private void renderLightningArcs(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, int tickCount, float alphaScale, float chargeRatio, boolean charging) {
+        int arcs = tier.lightningArcs + (int) (chargeRatio * 5) + (charging ? 2 : 0);
+        if (arcs <= 0) return;
 
-    private void renderLightningArcs(PoseStack poseStack, SubmitNodeCollector nodeCollector, AuraTier tier, int tickCount, float alphaScale) {
         nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, vc) -> {
-            // Reseed every 2 ticks for authentic crackling Super Saiyan 2 spark flicker
             Random rng = new Random((tickCount / 2L) * 31337L + tier.ordinal() * 997L);
             Matrix4f mat = pose.pose();
 
-            for (int a = 0; a < tier.lightningArcs; a++) {
+            for (int a = 0; a < arcs; a++) {
                 float baseAngle = rng.nextFloat() * (float) (Math.PI * 2.0);
-                float r = 0.55f + rng.nextFloat() * (0.45f + tier.ordinal() * 0.18f);
+                float r = 0.55f + rng.nextFloat() * (0.45f + tier.ordinal() * 0.18f + chargeRatio * 0.65f);
                 float px = (float) Math.cos(baseAngle) * r;
                 float pz = (float) Math.sin(baseAngle) * r;
-                float py = -0.1f - rng.nextFloat() * 0.4f;
+                float py = -0.1f - rng.nextFloat() * 0.45f;
 
                 int segments = 5;
                 for (int s = 0; s < segments; s++) {
-                    float nx = px + (rng.nextFloat() - 0.5f) * 0.55f;
-                    float ny = py - 0.32f - rng.nextFloat() * 0.25f;
-                    float nz = pz + (rng.nextFloat() - 0.5f) * 0.55f;
-                    drawBoltSegment(vc, mat, px, py, pz, nx, ny, nz, 0.032f, tier.accentColor, 0.92f * alphaScale);
-                    drawBoltSegment(vc, mat, px, py, pz, nx, ny, nz, 0.015f, 0xFFFFFF, 0.98f * alphaScale);
+                    float nx = px + (rng.nextFloat() - 0.5f) * (0.55f + chargeRatio * 0.35f);
+                    float ny = py - (0.34f + chargeRatio * 0.25f) - rng.nextFloat() * 0.28f;
+                    float nz = pz + (rng.nextFloat() - 0.5f) * (0.55f + chargeRatio * 0.35f);
+                    drawBoltSegment(vc, mat, px, py, pz, nx, ny, nz, 0.036f + chargeRatio * 0.015f, tier.accentColor, 0.90f * alphaScale);
+                    drawBoltSegment(vc, mat, px, py, pz, nx, ny, nz, 0.016f, tier.coreColor, 0.95f * alphaScale);
                     px = nx; py = ny; pz = nz;
                 }
             }
@@ -173,11 +179,10 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
 
     private void drawFlameQuad(VertexConsumer vc, Matrix4f m, float halfW, float h, int rgb, float alpha) {
         float r = AuraTier.red(rgb), g = AuraTier.green(rgb), b = AuraTier.blue(rgb);
-        // Flip Y upward because PlayerModel Y axis points downward
         vc.addVertex(m, -halfW, 0.0f, 0.0f).setColor(r, g, b, alpha).setUv(0.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
         vc.addVertex(m, halfW, 0.0f, 0.0f).setColor(r, g, b, alpha).setUv(1.0f, 1.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
-        vc.addVertex(m, halfW, -h, 0.0f).setColor(r, g, b, alpha * 0.4f).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
-        vc.addVertex(m, -halfW, -h, 0.0f).setColor(r, g, b, alpha * 0.4f).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
+        vc.addVertex(m, halfW, -h, 0.0f).setColor(r, g, b, alpha * 0.24f).setUv(1.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
+        vc.addVertex(m, -halfW, -h, 0.0f).setColor(r, g, b, alpha * 0.24f).setUv(0.0f, 0.0f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(FULL_BRIGHT).setNormal(0, 0, 1);
     }
 
     private void drawFlatDisc(VertexConsumer vc, Matrix4f m, float rSize, float yOffset, int rgb, float alpha) {
