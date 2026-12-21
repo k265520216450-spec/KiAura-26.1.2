@@ -17,10 +17,12 @@ public record AuraData(
     boolean barrierEnabled,
     AuraColors colors,
     boolean shockwaveCharging,
-    int shockwaveHoldTicks
+    int shockwaveHoldTicks,
+    boolean lightSphereCharging,
+    int lightSphereTicks
 ) {
     public static final AuraData EMPTY = new AuraData(
-        "", 0, 0, false, 0, 0, false, AuraColors.DEFAULT, false, 0
+        "", 0, 0, false, 0, 0, false, AuraColors.DEFAULT, false, 0, false, 0
     );
 
     public AuraData {
@@ -30,6 +32,7 @@ public record AuraData(
         if (chargeTicks < 0) chargeTicks = 0;
         if (chargeDecayTicks < 0) chargeDecayTicks = 0;
         if (shockwaveHoldTicks < 0) shockwaveHoldTicks = 0;
+        if (lightSphereTicks < 0) lightSphereTicks = 0;
         colors = colors == null ? AuraColors.DEFAULT : colors.sanitized();
     }
 
@@ -44,7 +47,9 @@ public record AuraData(
             Codec.BOOL.optionalFieldOf("barrier", false).forGetter(AuraData::barrierEnabled),
             AuraColors.CODEC.optionalFieldOf("colors", AuraColors.DEFAULT).forGetter(AuraData::colors),
             Codec.BOOL.optionalFieldOf("swCharging", false).forGetter(AuraData::shockwaveCharging),
-            Codec.INT.optionalFieldOf("swHold", 0).forGetter(AuraData::shockwaveHoldTicks)
+            Codec.INT.optionalFieldOf("swHold", 0).forGetter(AuraData::shockwaveHoldTicks),
+            Codec.BOOL.optionalFieldOf("lsCharging", false).forGetter(AuraData::lightSphereCharging),
+            Codec.INT.optionalFieldOf("lsTicks", 0).forGetter(AuraData::lightSphereTicks)
         ).apply(instance, AuraData::new)
     );
 
@@ -60,6 +65,8 @@ public record AuraData(
             AuraColors.STREAM_CODEC.encode(buf, d.colors());
             buf.writeBoolean(d.shockwaveCharging());
             buf.writeVarInt(d.shockwaveHoldTicks());
+            buf.writeBoolean(d.lightSphereCharging());
+            buf.writeVarInt(d.lightSphereTicks());
         },
         buf -> new AuraData(
             buf.readUtf(),
@@ -70,6 +77,8 @@ public record AuraData(
             buf.readVarInt(),
             buf.readBoolean(),
             AuraColors.STREAM_CODEC.decode(buf),
+            buf.readBoolean(),
+            buf.readVarInt(),
             buf.readBoolean(),
             buf.readVarInt()
         )
@@ -102,6 +111,11 @@ public record AuraData(
         return Math.min(1.0f, (float) shockwaveHoldTicks / (float) AuraTier.MAX_SHOCKWAVE_HOLD_TICKS);
     }
 
+    public float lightSphereRatio() {
+        // Quả cầu hội tụ vô hạn: mốc 100 tick (5s) được tính làm mốc chuẩn 100% trên thanh HUD
+        return Math.min(1.0f, (float) lightSphereTicks / 100.0f);
+    }
+
     public AuraColors resolvedColors(AuraTier tier) {
         return colors.resolve(tier);
     }
@@ -117,6 +131,8 @@ public record AuraData(
             newTier != null && barrierEnabled,
             colors,
             false,
+            0,
+            false,
             0
         );
     }
@@ -126,7 +142,8 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks - 1, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
-            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks
+            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -134,7 +151,8 @@ public record AuraData(
         return new AuraData(
             activeTier.itemName, activeTier.cooldownTicks, activeTier.cooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
-            barrierEnabled, colors, false, 0
+            barrierEnabled, colors, false, 0,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -143,7 +161,8 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             isCharging, chargeTicks, chargeDecayTicks,
-            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks
+            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -152,7 +171,8 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, newChargeTicks, newDecayTicks,
-            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks
+            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -161,7 +181,8 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
-            enabled, colors, shockwaveCharging, shockwaveHoldTicks
+            enabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -171,7 +192,8 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
-            barrierEnabled, sanitized, shockwaveCharging, shockwaveHoldTicks
+            barrierEnabled, sanitized, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks
         );
     }
 
@@ -181,7 +203,19 @@ public record AuraData(
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
-            barrierEnabled, colors, holding, clamped
+            barrierEnabled, colors, holding, clamped,
+            lightSphereCharging, lightSphereTicks
+        );
+    }
+
+    public AuraData withLightSphere(boolean holding, int ticks) {
+        int clamped = Math.max(0, ticks);
+        if (lightSphereCharging == holding && lightSphereTicks == clamped) return this;
+        return new AuraData(
+            tierId, cooldownTicks, maxCooldownTicks,
+            charging, chargeTicks, chargeDecayTicks,
+            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            holding, clamped
         );
     }
 }
