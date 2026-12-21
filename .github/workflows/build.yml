@@ -86,6 +86,28 @@ jobs:
           javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext 2>&1 || true
           javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.AbstractLevelRenderContext 2>&1 || true
 
+      - name: Inspect 3 missing APIs
+        if: always()
+        run: |
+          MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-merged-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
+          [ -n "$MC_JAR" ] || MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-client.jar" 2>/dev/null | head -n 1 || true)
+          NET_JAR=$(find .gradle ~/.gradle/caches -type f -name "fabric-networking-api-v1-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
+          echo "=== MC_JAR: $MC_JAR ==="
+          echo "=== NET_JAR: $NET_JAR ==="
+          echo "=== PayloadType classes ==="
+          jar tf "$NET_JAR" 2>/dev/null | grep -i "PayloadType" || true
+          echo "=== PayloadTypeRegistry ==="
+          javap -cp "$NET_JAR" net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry 2>&1 || true
+          for cls in $(jar tf "$NET_JAR" 2>/dev/null | grep 'PayloadTypeRegistry\$' | sed 's/\.class$//' | tr '/' '.' || true); do
+            javap -cp "$NET_JAR" "$cls" 2>&1 || true
+          done
+          echo "=== OwnableEntity ==="
+          javap -cp "$MC_JAR" net.minecraft.world.entity.OwnableEntity 2>&1 || true
+          echo "=== ServerPlayer ==="
+          javap -cp "$MC_JAR" net.minecraft.server.level.ServerPlayer 2>&1 | grep -iE "message|overlay|display|chat|send" || true
+          echo "=== Player ==="
+          javap -cp "$MC_JAR" net.minecraft.world.entity.player.Player 2>&1 | grep -iE "message|overlay|display|chat|send" || true
+
       - name: Print 9 failing Java files
         if: always()
         run: |
