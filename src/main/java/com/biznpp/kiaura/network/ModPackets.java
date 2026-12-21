@@ -15,10 +15,11 @@ public final class ModPackets {
         PayloadTypeRegistry.serverboundPlay().register(OpenAuraMenuPayload.TYPE, OpenAuraMenuPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ChargeStatePayload.TYPE, ChargeStatePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ToggleBarrierPayload.TYPE, ToggleBarrierPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(UpdateAuraColorPayload.TYPE, UpdateAuraColorPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ShockwavePayload.TYPE, (payload, context) ->
-            context.server().execute(() -> AuraServerHandler.triggerShockwave(context.player()))
+            context.server().execute(() -> AuraServerHandler.setShockwaveCharging(context.player(), payload.holding()))
         );
 
         ServerPlayNetworking.registerGlobalReceiver(OpenAuraMenuPayload.TYPE, (payload, context) ->
@@ -34,6 +35,10 @@ public final class ModPackets {
 
         ServerPlayNetworking.registerGlobalReceiver(ToggleBarrierPayload.TYPE, (payload, context) ->
             context.server().execute(() -> AuraServerHandler.toggleBarrier(context.player()))
+        );
+
+        ServerPlayNetworking.registerGlobalReceiver(UpdateAuraColorPayload.TYPE, (payload, context) ->
+            context.server().execute(() -> AuraServerHandler.setColors(context.player(), payload.colors()))
         );
     }
 }
