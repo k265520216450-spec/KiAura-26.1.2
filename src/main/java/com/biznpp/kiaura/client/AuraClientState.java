@@ -13,6 +13,11 @@ public final class AuraClientState {
         double z,
         AuraTier tier,
         float maxRadius,
+        int coreColor,
+        int bodyColor,
+        int edgeColor,
+        int sparkColor,
+        boolean bigBlast,
         long startTimeMs,
         long durationMs
     ) {
@@ -33,10 +38,34 @@ public final class AuraClientState {
     private AuraClientState() {}
 
     public static void addShockwave(double x, double y, double z, AuraTier tier, float maxRadius) {
-        boolean isChargePulse = maxRadius < 10.0f;
-        long duration = isChargePulse ? 520L : (900L + tier.ordinal() * 240L);
-        SHOCKWAVES.add(new ActiveShockwave(x, y, z, tier, maxRadius, System.currentTimeMillis(), duration));
-        float shakeBoost = isChargePulse ? 0.12f : (0.35f + tier.ordinal() * 0.2f);
+        boolean bigBlast = maxRadius >= 10.0f;
+        int core = tier != null ? tier.coreColor : 0xFFFFFF;
+        int body = tier != null ? tier.midColor : 0x88CCFF;
+        int edge = tier != null ? tier.outerColor : 0x2244AA;
+        int spark = tier != null ? tier.accentColor : 0xFFFFFF;
+        addShockwave(x, y, z, tier, maxRadius, core, body, edge, spark, bigBlast);
+    }
+
+    public static void addShockwave(
+        double x,
+        double y,
+        double z,
+        AuraTier tier,
+        float maxRadius,
+        int coreColor,
+        int bodyColor,
+        int edgeColor,
+        int sparkColor,
+        boolean bigBlast
+    ) {
+        int tierOrd = tier != null ? tier.ordinal() : 0;
+        long duration = bigBlast ? (900L + tierOrd * 240L) : 520L;
+        SHOCKWAVES.add(new ActiveShockwave(
+            x, y, z, tier, maxRadius,
+            coreColor, bodyColor, edgeColor, sparkColor, bigBlast,
+            System.currentTimeMillis(), duration
+        ));
+        float shakeBoost = bigBlast ? (0.35f + tierOrd * 0.2f) : 0.12f;
         shakeTrauma = Math.min(1.0f, shakeTrauma + shakeBoost);
     }
 
