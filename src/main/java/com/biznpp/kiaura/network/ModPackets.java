@@ -11,9 +11,9 @@ public final class ModPackets {
     private ModPackets() {}
 
     public static void registerCommon() {
-        PayloadTypeRegistry.playC2S().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(OpenAuraMenuPayload.TYPE, OpenAuraMenuPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(OpenAuraMenuPayload.TYPE, OpenAuraMenuPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ShockwavePayload.TYPE, (payload, context) ->
             context.server().execute(() -> AuraServerHandler.triggerShockwave(context.player()))
