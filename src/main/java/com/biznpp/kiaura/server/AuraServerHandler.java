@@ -33,6 +33,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -55,9 +56,13 @@ public final class AuraServerHandler {
     private static final float MAX_FLY_SPEED = 0.45f;
     private static final int CHARGE_DECAY_DELAY = 240; // 12 seconds after releasing [F]
     private static final int MAX_BREAK_PER_TICK = 32;
-    private static final int CRATER_BLOCKS_PER_TICK = 720;
-    private static final int CRATER_SCANS_PER_TICK = 6000;
-    private static final int MAX_PENDING_CRATERS = 4;
+
+    // Shared global tick budget for carving colossal craters up to 100x100x100 (r = 50) smoothly
+    private static final int CRATER_BLOCKS_PER_TICK = 4200;
+    private static final int CRATER_SCANS_PER_TICK = 32000;
+    private static final int MAX_PENDING_CRATERS = 3;
+    private static final int CRATER_SET_BLOCK_FLAGS =
+        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
     private static final List<PendingCrater> PENDING_CRATERS = new ArrayList<>();
 
@@ -67,19 +72,30 @@ public final class AuraServerHandler {
         final ResourceKey<Level> dimension;
         final UUID ownerUuid;
         final int cx, cy, cz;
+        final int worldMinY, worldMaxY;
         final int maxRi;
         final double maxRSq;
         final double skipInnerSq;
-        final int minX, maxX, minZ, maxZ, minY;
-        int curY, curX, curZ;
-        int ticksAlive;
         final String tierId;
         final AuraColors colors;
+
+        // Spherical slice cursor expanding outward from cy (0, -1, +1, -2, +2, ...)
+        int dyIdx = -1;
+        int curDy;
+        int curY;
+        double remY;
+        int xLim = -1;
+        int curDx;
+        int zLim = -1;
+        int curDz;
+        boolean hasMore;
+        int ticksAlive = 0;
 
         PendingCrater(
             ResourceKey<Level> dimension,
             UUID ownerUuid,
             int cx, int cy, int cz,
+            int worldMinY, int worldMaxY,
             double maxR, double skipInnerR,
             String tierId, AuraColors colors
         ) {
@@ -88,20 +104,43 @@ public final class AuraServerHandler {
             this.cx = cx;
             this.cy = cy;
             this.cz = cz;
+            this.worldMinY = worldMinY;
+            this.worldMaxY = worldMaxY;
             this.maxRi = (int) Math.ceil(maxR);
             this.maxRSq = maxR * maxR;
             this.skipInnerSq = skipInnerR * skipInnerR;
-            this.minX = cx - maxRi;
-            this.maxX = cx + maxRi;
-            this.minZ = cz - maxRi;
-            this.maxZ = cz + maxRi;
-            this.minY = cy - maxRi;
-            this.curY = cy + maxRi;
-            this.curX = this.minX;
-            this.curZ = this.minZ;
-            this.ticksAlive = 0;
             this.tierId = tierId;
             this.colors = colors;
+            this.hasMore = stepNext();
+        }
+
+        boolean stepNext() {
+            curDz++;
+            if (curDz <= zLim) return true;
+            while (true) {
+                curDx++;
+                while (curDx <= xLim) {
+                    double remX = remY - (double) curDx * curDx;
+                    if (remX >= 0.0) {
+                        zLim = (int) Math.floor(Math.sqrt(remX));
+                        curDz = -zLim;
+                        return true;
+                    }
+                    curDx++;
+                }
+                while (true) {
+                    dyIdx++;
+                    if (dyIdx > maxRi * 2) return false;
+                    curDy = (dyIdx == 0) ? 0 : ((dyIdx % 2 == 1) ? -((dyIdx + 1) / 2) : (dyIdx / 2));
+                    curY = cy + curDy;
+                    if (curY < worldMinY || curY > worldMaxY) continue;
+                    remY = maxRSq - (double) curDy * curDy;
+                    if (remY < 0.0) continue;
+                    xLim = (int) Math.floor(Math.sqrt(remY));
+                    curDx = -xLim - 1;
+                    break;
+                }
+            }
         }
     }
 
@@ -486,6 +525,11 @@ public final class AuraServerHandler {
         }
     }
 
+    private static double computeLightSphereCraterRadius(double seconds) {
+        // Reaches MAX 50.0 (diameter 100 blocks = 100x100x100 TNT box) at ~11.5s hold
+        return Math.min(AuraTier.MAX_LIGHT_SPHERE_RADIUS, 4.5 + Math.pow(seconds, 0.78) * 6.8);
+    }
+
     private static void tickLightSphereCharge(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data) {
         int ticks = data.lightSphereTicks();
         double seconds = ticks / 20.0;
@@ -511,14 +555,14 @@ public final class AuraServerHandler {
             level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.0f + ratio * 0.8f, 0.50f + Math.min(0.65f, (float) seconds * 0.05f));
             level.playSound(null, x, y, z, SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.8f + ratio * 0.65f, 0.55f + Math.min(0.55f, (float) seconds * 0.04f));
 
-            float pulseRadius = Math.min(9.5f, 3.2f + (float) seconds * 1.15f);
+            float pulseRadius = Math.min(14.0f, 3.2f + (float) seconds * 1.45f);
             broadcastVisual(level, player, new ShockwaveVisualPayload(
                 x, y + 0.12, z, tier.itemName, pulseRadius,
                 resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
                 false
-            ), 56.0);
+            ), 64.0);
 
-            double pushR = Math.min(12.0, 4.0 + seconds * 1.2);
+            double pushR = Math.min(16.0, 4.0 + seconds * 1.4);
             float pulseDmg = tier.chargePulseDamage();
             DamageSource src = level.damageSources().playerAttack(player);
             AABB box = player.getBoundingBox().inflate(pushR, 3.0, pushR);
@@ -531,7 +575,7 @@ public final class AuraServerHandler {
                 double dist = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
                 if (dist < 0.001 || dist > pushR) continue;
                 e.hurtServer(level, src, pulseDmg);
-                double str = 0.85 + Math.min(1.0, seconds * 0.12);
+                double str = 0.85 + Math.min(1.2, seconds * 0.14);
                 e.push((delta.x / dist) * str, 0.25, (delta.z / dist) * str);
                 e.hurtMarked = true;
             }
@@ -540,30 +584,32 @@ public final class AuraServerHandler {
         if (ticks % 5 == 0) {
             double tierScale = 1.0 + tier.ordinal() * 0.55;
             double estDmg = (45.0 + seconds * 60.0 + seconds * seconds * 22.0) * tierScale;
-            double estCraterR = Math.min(AuraTier.MAX_LIGHT_SPHERE_RADIUS, 4.5 + Math.pow(seconds, 0.72) * 5.2);
+            double estCraterR = computeLightSphereCraterRadius(seconds);
+            String maxTag = estCraterR >= AuraTier.MAX_LIGHT_SPHERE_RADIUS ? " (MAX)" : "";
             player.sendOverlayMessage(Component.literal(String.format(
-                "Hoi tu [I]: %.1fs | DMG: %.0f | Ho: %.0fm", seconds, estDmg, estCraterR
+                "Hoi tu [I]: %.1fs | DMG: %.0f | Ho: %.0fm (d=%.0f)%s",
+                seconds, estDmg, estCraterR, estCraterR * 2.0, maxTag
             )));
         }
 
-        // Inward energy motes converging toward raised hand and bottom of the sphere
-        double sphereR = Math.min(8.5, 0.45 + seconds * 0.72 + Math.pow(seconds, 1.35) * 0.14);
+        // Inward energy motes converging toward raised hand and the growing sun sphere
+        double sphereR = Math.min(14.0, 0.45 + seconds * 0.85 + Math.pow(seconds, 1.38) * 0.16);
         double handY = y + 2.45;
-        double sphereBottomY = y + 3.15;
-        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 1.15f);
-        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 1.05f);
-        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.0f);
+        double sphereBottomY = y + 3.15 + sphereR * 0.08;
+        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 1.25f);
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 1.15f);
+        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.05f);
         var rng = level.getRandom();
-        int moteCount = Math.min(20, 6 + (int) (seconds * 2.5));
+        int moteCount = Math.min(26, 6 + (int) (seconds * 2.8));
         for (int i = 0; i < moteCount; i++) {
             double theta = rng.nextDouble() * Math.PI * 2.0;
             double phi = (rng.nextDouble() - 0.15) * Math.PI * 0.75;
-            double dist = 4.5 + sphereR * 1.15 + rng.nextDouble() * 5.5;
+            double dist = 4.5 + sphereR * 1.15 + rng.nextDouble() * 6.0;
             double sx = x + Math.cos(theta) * Math.cos(phi) * dist;
-            double sy = sphereBottomY + Math.sin(phi) * dist * 0.7 + rng.nextDouble() * 3.0;
+            double sy = sphereBottomY + Math.sin(phi) * dist * 0.7 + rng.nextDouble() * 3.5;
             double sz = z + Math.sin(theta) * Math.cos(phi) * dist;
             double vx = (x - sx) * 0.08;
-            double vy = (handY + sphereR * 0.2 - sy) * 0.08;
+            double vy = (handY + sphereR * 0.35 - sy) * 0.08;
             double vz = (z - sz) * 0.08;
             DustParticleOptions chosen = (i % 3 == 0) ? coreDust : (i % 3 == 1 ? bodyDust : sparkDust);
             level.sendParticles(chosen, sx, sy, sz, 0, vx, vy, vz, 1.0);
@@ -575,13 +621,13 @@ public final class AuraServerHandler {
         float tierScale = 1.0f + tier.ordinal() * 0.55f;
         double rawDmg = (45.0 + seconds * 60.0 + seconds * seconds * 22.0) * tierScale;
         float totalDmg = rawDmg >= Float.MAX_VALUE / 4.0 ? Float.MAX_VALUE / 4.0f : (float) rawDmg;
-        double dmgRadius = Math.min(96.0, 12.0 + seconds * 6.5 + tier.ordinal() * 3.0);
-        double craterRadius = Math.min(AuraTier.MAX_LIGHT_SPHERE_RADIUS, 4.5 + Math.pow(seconds, 0.72) * 5.2);
+        double craterRadius = computeLightSphereCraterRadius(seconds);
+        double dmgRadius = Math.min(120.0, Math.max(craterRadius * 1.45, 14.0 + seconds * 8.5 + tier.ordinal() * 4.0));
 
-        // Aim target where the player throws the sun
+        // Aim target where the player throws the sun (pushed out farther so giant craters frame cleanly)
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        double aimDist = 36.0 + Math.min(44.0, seconds * 5.0);
+        double aimDist = 45.0 + Math.min(75.0, seconds * 7.5);
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(aimDist)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         Vec3 impact;
         if (hit.getType() == HitResult.Type.BLOCK) {
@@ -590,16 +636,16 @@ public final class AuraServerHandler {
             Vec3 horiz = new Vec3(look.x, 0.0, look.z);
             if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
             else horiz = new Vec3(1.0, 0.0, 0.0);
-            impact = player.position().add(horiz.scale(Math.min(20.0, 10.0 + seconds * 1.5)));
+            impact = player.position().add(horiz.scale(Math.min(55.0, 12.0 + seconds * 3.8)));
         }
 
         // Earth-shattering layered soundscape
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4.0f, 0.45f);
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 3.6f, 0.78f);
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 4.0f, 0.48f);
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 3.5f, 0.70f);
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 4.0f, 0.50f);
-        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 3.5f, 0.42f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4.0f, 0.42f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4.0f, 0.72f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 4.0f, 0.45f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 3.8f, 0.68f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 4.0f, 0.48f);
+        level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 3.8f, 0.40f);
 
         // Apply infinite-scaled damage & massive knockback across impact sphere
         DamageSource source = level.damageSources().playerAttack(player);
@@ -618,59 +664,71 @@ public final class AuraServerHandler {
             Vec3 horiz = new Vec3(dir.x, 0, dir.z);
             if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
             else horiz = new Vec3(0, 0, 1);
-            double impulse = (2.6 + Math.min(3.5, seconds * 0.45)) * Math.max(0.45, 1.0 - (dist / dmgRadius) * 0.45);
-            target.push(horiz.x * impulse, 1.15 + Math.min(1.4, seconds * 0.2), horiz.z * impulse);
+            double impulse = (3.0 + Math.min(4.2, seconds * 0.48)) * Math.max(0.45, 1.0 - (dist / dmgRadius) * 0.45);
+            target.push(horiz.x * impulse, 1.25 + Math.min(1.6, seconds * 0.22), horiz.z * impulse);
             target.hurtMarked = true;
 
             if (tier.slowsEnemies) target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 3));
             if (tier.ignitesEnemies || seconds >= 3.0) target.igniteForSeconds(6.0f);
         }
 
-        // Visual wave eruption (multiple layered rings + giant particle burst)
+        // Massive visual wave eruption covering full 100x100+ blast horizon
         AuraColors resolved = data.resolvedColors(tier);
-        float visualR = (float) Math.min(48.0, Math.max(18.0, craterRadius * 1.9));
+        float visualR = (float) Math.min(115.0, Math.max(20.0, craterRadius * 2.15));
         broadcastVisualAt(level, impact, new ShockwaveVisualPayload(
             impact.x, impact.y + 0.3, impact.z, tier.itemName, visualR,
             resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
             true
-        ), visualR + 96.0);
+        ), visualR + 128.0);
         broadcastVisualAt(level, impact, new ShockwaveVisualPayload(
-            impact.x, impact.y + 1.4, impact.z, tier.itemName, visualR * 0.65f,
+            impact.x, impact.y + 2.0, impact.z, tier.itemName, visualR * 0.65f,
             resolved.sparkColor(), resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(),
             true
-        ), visualR + 96.0);
+        ), visualR + 128.0);
 
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, impact.x, impact.y + 1.0, impact.z, 6, 3.0, 2.0, 3.0, 0.0);
-        level.sendParticles(ParticleTypes.END_ROD, impact.x, impact.y + 2.0, impact.z, 64, 3.5, 4.5, 3.5, 0.65);
-        level.sendParticles(ParticleTypes.LARGE_SMOKE, impact.x, impact.y + 1.5, impact.z, 48, 3.8, 2.4, 3.8, 0.22);
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, impact.x, impact.y + 1.5, impact.z, 10, 5.5, 3.0, 5.5, 0.0);
+        level.sendParticles(ParticleTypes.END_ROD, impact.x, impact.y + 2.5, impact.z, 84, 5.0, 6.0, 5.0, 0.78);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, impact.x, impact.y + 2.0, impact.z, 64, 5.8, 3.2, 5.8, 0.26);
 
-        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 2.8f);
-        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 3.2f);
-        int pts = 64;
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 3.2f);
+        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 3.6f);
+        int pts = 80;
         for (int i = 0; i < pts; i++) {
             double ang = (2.0 * Math.PI * i) / pts;
-            double spd = 1.2 + Math.min(1.4, seconds * 0.14);
-            level.sendParticles(i % 2 == 0 ? coreDust : bodyDust, impact.x, impact.y + 1.0, impact.z, 0, Math.cos(ang) * spd, 0.12, Math.sin(ang) * spd, 1.0);
+            double spd = 1.45 + Math.min(1.8, seconds * 0.16);
+            level.sendParticles(i % 2 == 0 ? coreDust : bodyDust, impact.x, impact.y + 1.2, impact.z, 0, Math.cos(ang) * spd, 0.14, Math.sin(ang) * spd, 1.0);
         }
 
-        // Immediate inner crater + queued smooth tick-budgeted full crater (up to r=20 = TNT 10x10x10 scale)
+        // Immediate inner crater + queued outward spherical carve (up to r=50 = 100x100x100 TNT box)
         int cx = (int) Math.floor(impact.x);
         int cy = (int) Math.floor(impact.y);
         int cz = (int) Math.floor(impact.z);
-        double instantR = Math.min(5.0, craterRadius * 0.4);
+        double instantR = Math.min(9.0, craterRadius * 0.30);
         double instantRSq = instantR * instantR;
         int ir = (int) Math.ceil(instantR);
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        int lastChunkX = Integer.MIN_VALUE;
+        int lastChunkZ = Integer.MIN_VALUE;
+        boolean lastChunkLoaded = false;
+
         for (int y = cy - ir; y <= cy + ir; y++) {
+            if (y < level.getMinY() || y >= level.getMaxY()) continue;
             for (int x = cx - ir; x <= cx + ir; x++) {
                 for (int z = cz - ir; z <= cz + ir; z++) {
                     double dx = x - cx, dy = y - cy, dz = z - cz;
                     if (dx * dx + dy * dy + dz * dz > instantRSq) continue;
+                    int chX = x >> 4, chZ = z >> 4;
+                    if (chX != lastChunkX || chZ != lastChunkZ) {
+                        lastChunkX = chX;
+                        lastChunkZ = chZ;
+                        mpos.set(x, y, z);
+                        lastChunkLoaded = level.isLoaded(mpos);
+                    }
+                    if (!lastChunkLoaded) continue;
                     mpos.set(x, y, z);
-                    if (!level.isInWorldBounds(mpos)) continue;
                     BlockState st = level.getBlockState(mpos);
                     if (st.isAir() || st.getDestroySpeed(level, mpos) < 0.0f) continue;
-                    level.setBlock(mpos, Blocks.AIR.defaultBlockState(), 2);
+                    level.setBlock(mpos, Blocks.AIR.defaultBlockState(), CRATER_SET_BLOCK_FLAGS);
                 }
             }
         }
@@ -680,12 +738,14 @@ public final class AuraServerHandler {
         }
         PENDING_CRATERS.add(new PendingCrater(
             level.dimension(), player.getUUID(),
-            cx, cy, cz, craterRadius, instantR,
+            cx, cy, cz,
+            level.getMinY(), level.getMaxY() - 1,
+            craterRadius, instantR,
             tier.itemName, resolved
         ));
 
         player.sendOverlayMessage(Component.literal(String.format(
-            "MAT TROI [I] NO! DMG: %.0f | Ho: %.0fm", totalDmg, craterRadius
+            "MAT TROI [I] NO! DMG: %.0f | Ho: %.0fm (d=%.0f)", totalDmg, craterRadius, craterRadius * 2.0
         )));
     }
 
@@ -693,67 +753,71 @@ public final class AuraServerHandler {
         if (PENDING_CRATERS.isEmpty()) return;
 
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        int totalBroken = 0;
+        int totalScanned = 0;
+
         Iterator<PendingCrater> it = PENDING_CRATERS.iterator();
         while (it.hasNext()) {
             PendingCrater c = it.next();
             ServerLevel level = server.getLevel(c.dimension);
-            if (level == null) {
+            if (level == null || !c.hasMore) {
                 it.remove();
                 continue;
             }
 
             c.ticksAlive++;
-            int broken = 0;
-            int scanned = 0;
-            boolean done = false;
+            int lastChunkX = Integer.MIN_VALUE;
+            int lastChunkZ = Integer.MIN_VALUE;
+            boolean lastChunkLoaded = false;
 
-            while (broken < CRATER_BLOCKS_PER_TICK && scanned < CRATER_SCANS_PER_TICK) {
-                if (c.curY < c.minY) {
-                    done = true;
-                    break;
-                }
-                scanned++;
-                double dx = c.curX - c.cx;
-                double dy = c.curY - c.cy;
-                double dz = c.curZ - c.cz;
+            while (totalBroken < CRATER_BLOCKS_PER_TICK && totalScanned < CRATER_SCANS_PER_TICK && c.hasMore) {
+                totalScanned++;
+                double dx = c.curDx;
+                double dy = c.curDy;
+                double dz = c.curDz;
                 double distSq = dx * dx + dy * dy + dz * dz;
 
-                if (distSq <= c.maxRSq && distSq > c.skipInnerSq) {
-                    mpos.set(c.curX, c.curY, c.curZ);
-                    if (level.isInWorldBounds(mpos)) {
+                if (distSq > c.skipInnerSq) {
+                    int bx = c.cx + c.curDx;
+                    int bz = c.cz + c.curDz;
+                    int chX = bx >> 4;
+                    int chZ = bz >> 4;
+                    if (chX != lastChunkX || chZ != lastChunkZ) {
+                        lastChunkX = chX;
+                        lastChunkZ = chZ;
+                        mpos.set(bx, c.curY, bz);
+                        lastChunkLoaded = level.isLoaded(mpos);
+                    }
+                    if (lastChunkLoaded) {
+                        mpos.set(bx, c.curY, bz);
                         BlockState st = level.getBlockState(mpos);
                         if (!st.isAir() && st.getDestroySpeed(level, mpos) >= 0.0f) {
-                            level.setBlock(mpos, Blocks.AIR.defaultBlockState(), 2);
-                            broken++;
+                            level.setBlock(mpos, Blocks.AIR.defaultBlockState(), CRATER_SET_BLOCK_FLAGS);
+                            totalBroken++;
                         }
                     }
                 }
 
-                c.curZ++;
-                if (c.curZ > c.maxZ) {
-                    c.curZ = c.minZ;
-                    c.curX++;
-                    if (c.curX > c.maxX) {
-                        c.curX = c.minX;
-                        c.curY--;
-                    }
-                }
+                c.hasMore = c.stepNext();
             }
 
-            if (c.ticksAlive % 6 == 0 && c.ticksAlive <= 36) {
+            if (c.ticksAlive % 8 == 0 && c.ticksAlive <= 104) {
                 Vec3 center = new Vec3(c.cx + 0.5, c.cy + 0.5, c.cz + 0.5);
-                float waveR = (float) Math.min(44.0, c.maxRi * (0.9 + c.ticksAlive * 0.05));
+                float waveR = (float) Math.min(110.0, c.maxRi * (0.95 + c.ticksAlive * 0.035));
                 broadcastVisualAt(level, center, new ShockwaveVisualPayload(
                     center.x, center.y, center.z, c.tierId, waveR,
                     c.colors.coreColor(), c.colors.bodyColor(), c.colors.edgeColor(), c.colors.sparkColor(),
                     true
-                ), waveR + 84.0);
-                level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 2.8f, 0.52f);
-                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y + 1.0, center.z, 2, c.maxRi * 0.25, c.maxRi * 0.15, c.maxRi * 0.25, 0.0);
-                level.sendParticles(ParticleTypes.LARGE_SMOKE, center.x, center.y + 2.0, center.z, 16, c.maxRi * 0.35, 2.5, c.maxRi * 0.35, 0.16);
+                ), waveR + 128.0);
+                level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 3.6f, 0.46f);
+                if (c.ticksAlive % 16 == 0) {
+                    level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 3.2f, 0.52f);
+                }
+                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y + 1.5, center.z, 3, c.maxRi * 0.30, c.maxRi * 0.16, c.maxRi * 0.30, 0.0);
+                level.sendParticles(ParticleTypes.LARGE_SMOKE, center.x, center.y + 2.5, center.z, 24, c.maxRi * 0.42, 3.5, c.maxRi * 0.42, 0.18);
             }
 
-            if (done) {
+            if (!c.hasMore) {
                 it.remove();
             }
         }
