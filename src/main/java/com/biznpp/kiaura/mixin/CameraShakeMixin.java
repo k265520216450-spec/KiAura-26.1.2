@@ -4,6 +4,7 @@ import com.biznpp.kiaura.client.AuraClientState;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 public abstract class CameraShakeMixin {
     @Inject(method = "bobHurt", at = @At("TAIL"))
-    private void kiaura$shockwaveShake(PoseStack poseStack, float partialTick, CallbackInfo ci) {
+    private void kiaura$shockwaveShake(CameraRenderState cameraRenderState, PoseStack poseStack, CallbackInfo ci) {
         float trauma = AuraClientState.getShakeTrauma();
         if (trauma <= 0.001f) return;
 
