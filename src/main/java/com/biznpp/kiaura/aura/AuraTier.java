@@ -7,47 +7,50 @@ import java.util.Optional;
 public enum AuraTier {
     IRON(
         "iron_aura",
-        50.0f, 12.0, 120,
-        8.0, 4.0, 0.20, 0.055f,
+        25.0f, 30.0f, 12.0, 120,
+        8.0, 2.0, 0.20, 0.055f,
         1.0, 0.15,
-        200, 3.0f, 0.5, 0.003f,
+        200, 1.5f, 0.25, 0.003f,
         2, 2.35f, 0,
         0xB8D4F2, 0x5682BA, 0x26446E, 0x82B4EC, 0x162942,
         Rarity.UNCOMMON, false, false, false
     ),
     GOLD(
         "gold_aura",
-        100.0f, 22.0, 160,
-        16.0, 8.0, 0.35, 0.075f,
+        50.0f, 60.0f, 22.0, 160,
+        16.0, 4.0, 0.35, 0.075f,
         1.7, 0.30,
-        260, 5.0f, 1.0, 0.0045f,
+        260, 2.5f, 0.5, 0.0045f,
         3, 2.70f, 0,
         0xFFB300, 0xE66400, 0x9E2600, 0xFFD000, 0x6E1000,
         Rarity.RARE, false, false, false
     ),
     DIAMOND(
         "diamond_aura",
-        150.0f, 35.0, 200,
-        30.0, 15.0, 0.55, 0.10f,
+        75.0f, 95.0f, 35.0, 200,
+        30.0, 7.5, 0.55, 0.10f,
         2.4, 0.55,
-        320, 8.0f, 1.5, 0.006f,
+        320, 4.0f, 0.75, 0.006f,
         4, 3.15f, 3,
         0x00CFFF, 0x006CE6, 0x002B80, 0x00EAFF, 0x00144A,
         Rarity.EPIC, false, true, false
     ),
     NETHERITE(
         "netherite_aura",
-        200.0f, 50.0, 260,
-        50.0, 25.0, 0.80, 0.13f,
+        100.0f, 137.5f, 50.0, 260,
+        50.0, 12.5, 0.80, 0.13f,
         3.0, 0.90,
-        400, 12.0f, 2.5, 0.008f,
+        400, 6.0f, 1.25, 0.008f,
         5, 3.65f, 6,
         0x8F1AFF, 0x4E00B8, 0xB80E00, 0xFF4D00, 0x20002E,
         Rarity.EPIC, true, true, true
     );
 
+    public static final int MAX_SHOCKWAVE_HOLD_TICKS = 40;
+
     public final String itemName;
     public final float shockwaveDamage;
+    public final float chargeBurstDamage;
     public final double shockwaveRadius;
     public final int cooldownTicks;
     public final double bonusHealth;
@@ -76,6 +79,7 @@ public enum AuraTier {
     AuraTier(
         String itemName,
         float shockwaveDamage,
+        float chargeBurstDamage,
         double shockwaveRadius,
         int cooldownTicks,
         double bonusHealth,
@@ -103,6 +107,7 @@ public enum AuraTier {
     ) {
         this.itemName = itemName;
         this.shockwaveDamage = shockwaveDamage;
+        this.chargeBurstDamage = chargeBurstDamage;
         this.shockwaveRadius = shockwaveRadius;
         this.cooldownTicks = cooldownTicks;
         this.bonusHealth = bonusHealth;
