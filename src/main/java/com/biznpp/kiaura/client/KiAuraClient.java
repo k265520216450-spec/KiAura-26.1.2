@@ -11,6 +11,7 @@ import com.biznpp.kiaura.client.render.ShockwaveRenderer;
 import com.biznpp.kiaura.client.screen.AuraSlotScreen;
 import com.biznpp.kiaura.menu.ModMenus;
 import com.biznpp.kiaura.network.ChargeStatePayload;
+import com.biznpp.kiaura.network.LightSpherePayload;
 import com.biznpp.kiaura.network.OpenAuraMenuPayload;
 import com.biznpp.kiaura.network.ShockwavePayload;
 import com.biznpp.kiaura.network.ShockwaveVisualPayload;
@@ -24,6 +25,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegist
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
@@ -39,10 +41,13 @@ public class KiAuraClient implements ClientModInitializer {
     public static KeyMapping OPEN_SLOT_KEY;
     public static KeyMapping CHARGE_KEY;
     public static KeyMapping BARRIER_KEY;
+    public static KeyMapping LIGHT_SPHERE_KEY;
 
     private static boolean wasCharging = false;
     private static boolean crouchedByCharge = false;
     private static boolean wasShockwaveHolding = false;
+    private static boolean wasLightSphereHolding = false;
+    private static CameraType savedCameraType = null;
 
     @Override
     public void onInitializeClient() {
@@ -61,6 +66,9 @@ public class KiAuraClient implements ClientModInitializer {
         ));
         BARRIER_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.kiaura.barrier", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, keyCategory
+        ));
+        LIGHT_SPHERE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.kiaura.light_sphere", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, keyCategory
         ));
 
         ClientPlayNetworking.registerGlobalReceiver(ShockwaveVisualPayload.TYPE, (payload, context) ->
@@ -81,6 +89,9 @@ public class KiAuraClient implements ClientModInitializer {
                 wasCharging = false;
                 crouchedByCharge = false;
                 wasShockwaveHolding = false;
+                wasLightSphereHolding = false;
+                savedCameraType = null;
+                AuraClientState.updateLightSphereCamera(false, 0.0f, 0);
                 return;
             }
 
@@ -91,22 +102,38 @@ public class KiAuraClient implements ClientModInitializer {
                 ClientPlayNetworking.send(new ToggleBarrierPayload());
             }
 
-            boolean hasAura = AuraAttachments.get(client.player).tier().isPresent();
+            AuraData selfData = AuraAttachments.get(client.player);
+            boolean hasAura = selfData.tier().isPresent();
+
+            boolean wantLightSphereHold = hasAura && client.screen == null && LIGHT_SPHERE_KEY.isDown();
+            if (wantLightSphereHold != wasLightSphereHolding) {
+                wasLightSphereHolding = wantLightSphereHold;
+                ClientPlayNetworking.send(new LightSpherePayload(wantLightSphereHold));
+                if (wantLightSphereHold) {
+                    if (client.options.getCameraType() == CameraType.FIRST_PERSON) {
+                        savedCameraType = CameraType.FIRST_PERSON;
+                        client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    }
+                } else if (savedCameraType != null) {
+                    client.options.setCameraType(savedCameraType);
+                    savedCameraType = null;
+                }
+            }
 
             boolean clickedShockwave = false;
             while (SHOCKWAVE_KEY.consumeClick()) {
                 clickedShockwave = true;
             }
-            boolean wantShockwaveHold = hasAura && client.screen == null && SHOCKWAVE_KEY.isDown();
+            boolean wantShockwaveHold = hasAura && !wantLightSphereHold && client.screen == null && SHOCKWAVE_KEY.isDown();
             if (wantShockwaveHold != wasShockwaveHolding) {
                 wasShockwaveHolding = wantShockwaveHold;
                 ClientPlayNetworking.send(new ShockwavePayload(wantShockwaveHold));
-            } else if (clickedShockwave && !wasShockwaveHolding && client.screen == null) {
+            } else if (clickedShockwave && !wasShockwaveHolding && !wantLightSphereHold && client.screen == null) {
                 ClientPlayNetworking.send(new ShockwavePayload(true));
                 ClientPlayNetworking.send(new ShockwavePayload(false));
             }
 
-            boolean wantCharge = hasAura && client.screen == null && CHARGE_KEY.isDown();
+            boolean wantCharge = hasAura && !wantLightSphereHold && client.screen == null && CHARGE_KEY.isDown();
             if (wantCharge != wasCharging) {
                 wasCharging = wantCharge;
                 ClientPlayNetworking.send(new ChargeStatePayload(wantCharge));
@@ -117,6 +144,12 @@ public class KiAuraClient implements ClientModInitializer {
             } else if (crouchedByCharge) {
                 client.options.keyShift.setDown(false);
                 crouchedByCharge = false;
+            }
+
+            boolean lsActive = hasAura && (selfData.lightSphereCharging() || wantLightSphereHold);
+            AuraClientState.updateLightSphereCamera(lsActive, selfData.lightSphereRatio(), selfData.lightSphereTicks());
+            if (lsActive) {
+                AuraClientState.bumpShake(0.08f + selfData.lightSphereRatio() * 0.24f);
             }
 
             if (client.level != null) {
@@ -141,16 +174,19 @@ public class KiAuraClient implements ClientModInitializer {
         boolean isFirstPersonSelf = (p == client.player && client.options.getCameraType().isFirstPerson());
         float chargeRatio = pData.chargeRatio(tier);
         float swHoldRatio = pData.shockwaveHoldRatio();
+        float lsRatio = pData.lightSphereRatio();
         boolean charging = pData.charging();
         boolean swCharging = pData.shockwaveCharging();
+        boolean lsCharging = pData.lightSphereCharging();
+        boolean anyCharging = charging || swCharging || lsCharging;
         AuraColors resolved = pData.resolvedColors(tier);
         boolean isDefaultPalette = (resolved.presetId() == AuraColors.PRESET_DEFAULT);
         var rng = client.level.getRandom();
 
         if (isFirstPersonSelf) {
-            if (!charging && !swCharging) return;
-            float intensity = Math.max(charging ? chargeRatio : 0.0f, swCharging ? swHoldRatio : 0.0f);
-            AuraClientState.bumpShake(0.14f + intensity * 0.28f);
+            if (!anyCharging) return;
+            float intensity = Math.max(charging ? chargeRatio : 0.0f, Math.max(swCharging ? swHoldRatio : 0.0f, lsCharging ? lsRatio : 0.0f));
+            AuraClientState.bumpShake(0.14f + intensity * 0.26f);
             int count = 2 + (int) (intensity * 4);
             for (int i = 0; i < count; i++) {
                 double angle = rng.nextDouble() * Math.PI * 2.0;
@@ -165,53 +201,94 @@ public class KiAuraClient implements ClientModInitializer {
             return;
         }
 
-        // Standard deeper Ki embers in 3rd-person or on other players
-        float activeRatio = Math.max(chargeRatio, swCharging ? swHoldRatio : 0.0f);
-        if (rng.nextFloat() < 0.55f + tier.ordinal() * 0.18f + activeRatio * 0.4f) {
+        // Converging cosmic light motes streaming into Steve's raised right palm when holding [I]
+        if (lsCharging) {
+            double seconds = pData.lightSphereTicks() / 20.0;
+            double yawRad = Math.toRadians(p.getYRot());
+            double rightX = -Math.cos(yawRad);
+            double rightZ = -Math.sin(yawRad);
+            double handX = p.getX() + rightX * 0.42;
+            double handY = p.getY() + 2.30;
+            double handZ = p.getZ() + rightZ * 0.42;
+
+            int moteCount = Math.min(18, 6 + (int) (seconds * 2.2));
+            for (int i = 0; i < moteCount; i++) {
+                double theta = rng.nextDouble() * Math.PI * 2.0;
+                double phi = (rng.nextDouble() - 0.10) * Math.PI * 0.72;
+                double dist = 3.2 + rng.nextDouble() * (4.5 + Math.min(6.0, seconds * 0.85));
+                double sx = handX + Math.cos(theta) * Math.cos(phi) * dist;
+                double sy = handY + 0.8 + Math.sin(phi) * dist * 0.75 + rng.nextDouble() * 2.5;
+                double sz = handZ + Math.sin(theta) * Math.cos(phi) * dist;
+                double vx = (handX - sx) * 0.095;
+                double vy = (handY - sy) * 0.095;
+                double vz = (handZ - sz) * 0.095;
+
+                float pick = rng.nextFloat();
+                int col = pick < 0.35f ? resolved.coreColor()
+                    : (pick < 0.72f ? resolved.bodyColor() : resolved.sparkColor());
+                client.level.addParticle(
+                    new DustParticleOptions(col, 0.72f + rng.nextFloat() * 0.42f),
+                    sx, sy, sz, vx, vy, vz
+                );
+            }
+        }
+
+        // Sleek, body-hugging low-glare embers while idle; expand cleanly when charging
+        float activeRatio = Math.max(chargeRatio, Math.max(swCharging ? swHoldRatio : 0.0f, lsCharging ? lsRatio : 0.0f));
+        float spawnChance = anyCharging
+            ? Math.min(1.0f, 0.72f + activeRatio * 0.35f)
+            : (0.28f + tier.ordinal() * 0.08f + chargeRatio * 0.25f);
+        if (rng.nextFloat() < spawnChance) {
             double angle = rng.nextDouble() * Math.PI * 2.0;
-            double rad = 0.35 + rng.nextDouble() * (0.48 + tier.ordinal() * 0.14 + activeRatio * 0.65);
+            double rad = anyCharging
+                ? (0.38 + rng.nextDouble() * (0.45 + tier.ordinal() * 0.12 + activeRatio * 0.55))
+                : (0.28 + rng.nextDouble() * 0.24);
             int color;
             if (isDefaultPalette) {
                 color = rng.nextFloat() < 0.5f
                     ? tier.midColor
-                    : AuraTier.lerpColor(tier.outerColor, tier.deepColor, activeRatio * 0.75f);
+                    : AuraTier.lerpColor(tier.outerColor, tier.deepColor, 0.30f + activeRatio * 0.55f);
             } else {
                 float pick = rng.nextFloat();
                 color = pick < 0.45f
                     ? resolved.bodyColor()
                     : (pick < 0.80f ? resolved.edgeColor() : resolved.sparkColor());
             }
+            float size = anyCharging
+                ? (0.85f + tier.ordinal() * 0.14f + activeRatio * 0.42f)
+                : (0.55f + tier.ordinal() * 0.06f);
             client.level.addParticle(
-                new DustParticleOptions(color, 0.95f + tier.ordinal() * 0.22f + activeRatio * 0.65f),
-                p.getX() + Math.cos(angle) * rad, p.getY() + rng.nextDouble() * 1.25, p.getZ() + Math.sin(angle) * rad,
-                0.0, 0.12 + tier.ordinal() * 0.03 + activeRatio * 0.12, 0.0
+                new DustParticleOptions(color, size),
+                p.getX() + Math.cos(angle) * rad, p.getY() + 0.1 + rng.nextDouble() * 1.45, p.getZ() + Math.sin(angle) * rad,
+                0.0, anyCharging ? (0.12 + activeRatio * 0.12) : 0.055, 0.0
             );
         }
 
-        // Booming flames & eerie smoke while charging [F], holding [G], or at high charge
-        if (charging || swCharging || chargeRatio > 0.25f) {
-            boolean anyCharging = charging || swCharging;
-            int bursts = (anyCharging ? 3 : 1) + (int) (activeRatio * (anyCharging ? 5 : 2));
+        // Dramatic surging flare & smoke only when charging [F], holding [G]/[I], or high Ki buffer
+        if (anyCharging || chargeRatio > 0.25f) {
+            int bursts = (anyCharging ? 3 : 1) + (int) (activeRatio * (anyCharging ? 4 : 2));
             for (int i = 0; i < bursts; i++) {
                 double angle = rng.nextDouble() * Math.PI * 2.0;
-                double rad = 0.5 + rng.nextDouble() * (1.2 + tier.ordinal() * 0.35 + activeRatio * 2.0);
-                double vx = Math.cos(angle) * (0.08 + activeRatio * 0.2);
-                double vz = Math.sin(angle) * (0.08 + activeRatio * 0.2);
-                if (isDefaultPalette) {
+                double rad = 0.48 + rng.nextDouble() * (1.0 + tier.ordinal() * 0.3 + activeRatio * 1.8);
+                double vx = Math.cos(angle) * (0.08 + activeRatio * 0.18);
+                double vz = Math.sin(angle) * (0.08 + activeRatio * 0.18);
+
+                if (isDefaultPalette && tier == AuraTier.GOLD) {
                     client.level.addParticle(
-                        tier == AuraTier.DIAMOND ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.FLAME,
+                        ParticleTypes.FLAME,
                         p.getX() + Math.cos(angle) * rad, p.getY() + 0.15 + rng.nextDouble() * 0.7, p.getZ() + Math.sin(angle) * rad,
-                        vx, 0.12 + activeRatio * 0.18, vz
+                        vx, 0.12 + activeRatio * 0.16, vz
                     );
                 } else {
-                    int burstColor = (i % 2 == 0) ? resolved.coreColor() : resolved.sparkColor();
+                    int burstColor = (i % 2 == 0) ? resolved.bodyColor() : resolved.sparkColor();
                     client.level.addParticle(
-                        new DustParticleOptions(burstColor, 1.15f + activeRatio * 0.65f),
+                        new DustParticleOptions(burstColor, 0.95f + activeRatio * 0.45f),
                         p.getX() + Math.cos(angle) * rad, p.getY() + 0.15 + rng.nextDouble() * 0.7, p.getZ() + Math.sin(angle) * rad,
-                        vx, 0.12 + activeRatio * 0.18, vz
+                        vx, 0.12 + activeRatio * 0.16, vz
                     );
                 }
-                if (anyCharging && activeRatio > 0.35f && i % 2 == 0) {
+
+                if (anyCharging && activeRatio > 0.30f && i % 2 == 0) {
                     client.level.addParticle(
                         ParticleTypes.LARGE_SMOKE,
                         p.getX() + Math.cos(angle) * (rad * 0.8), p.getY() + 0.2, p.getZ() + Math.sin(angle) * (rad * 0.8),
@@ -221,12 +298,12 @@ public class KiAuraClient implements ClientModInitializer {
             }
         }
 
-        // Superman jet wake while flying fast
+        // Fast-flight jet wake
         Vec3 vel = p.getDeltaMovement();
         if (p.getAbilities().flying && (vel.x * vel.x + vel.z * vel.z > 0.04 || p.isSprinting())) {
             client.level.addParticle(
                 ParticleTypes.END_ROD,
-                p.getX() + (rng.nextDouble() - 0.5) * 0.6, p.getY() + 0.6 + (rng.nextDouble() - 0.5) * 0.6, p.getZ() + (rng.nextDouble() - 0.5) * 0.6,
+                p.getX() + (rng.nextDouble() - 0.5) * 0.55, p.getY() + 0.6 + (rng.nextDouble() - 0.5) * 0.55, p.getZ() + (rng.nextDouble() - 0.5) * 0.55,
                 -vel.x * 0.2, 0.02, -vel.z * 0.2
             );
         }
