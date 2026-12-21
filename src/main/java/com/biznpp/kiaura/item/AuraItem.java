@@ -57,9 +57,8 @@ public class AuraItem extends Item {
                 0.85f + this.tier.ordinal() * 0.18f
             );
 
-            serverPlayer.displayClientMessage(
-                Component.translatable("message.kiaura.equipped", this.getName(held)),
-                true
+            serverPlayer.sendOverlayMessage(
+                Component.translatable("message.kiaura.equipped", this.getName(held))
             );
         }
         return InteractionResult.SUCCESS;
