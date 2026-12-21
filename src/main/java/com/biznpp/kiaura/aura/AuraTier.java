@@ -32,7 +32,7 @@ public enum AuraTier {
         2.4, 0.55,
         320, 4.0f, 0.75, 0.006f,
         4, 3.15f, 3,
-        0x00CFFF, 0x006CE6, 0x002B80, 0x00EAFF, 0x00144A,
+        0x7FB8DB, 0x225B8C, 0x102945, 0x4B91BD, 0x081526,
         Rarity.EPIC, false, true, false
     ),
     NETHERITE(
@@ -42,11 +42,12 @@ public enum AuraTier {
         3.0, 0.90,
         400, 6.0f, 1.25, 0.008f,
         5, 3.65f, 6,
-        0x8F1AFF, 0x4E00B8, 0xB80E00, 0xFF4D00, 0x20002E,
+        0x8A5699, 0x4A2259, 0x5C1922, 0xC75B2A, 0x160A1C,
         Rarity.EPIC, true, true, true
     );
 
     public static final int MAX_SHOCKWAVE_HOLD_TICKS = 40;
+    public static final double MAX_LIGHT_SPHERE_RADIUS = 20.0;
 
     public final String itemName;
     public final float shockwaveDamage;
@@ -132,6 +133,15 @@ public enum AuraTier {
         this.fireResistant = fireResistant;
         this.slowsEnemies = slowsEnemies;
         this.ignitesEnemies = ignitesEnemies;
+    }
+
+    public float chargePulseDamage() {
+        return switch (this) {
+            case IRON -> 1.0f;
+            case GOLD -> 1.25f;
+            case DIAMOND -> 1.5f;
+            case NETHERITE -> 2.0f;
+        };
     }
 
     public static Optional<AuraTier> fromId(String id) {
