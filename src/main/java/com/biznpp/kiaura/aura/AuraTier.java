@@ -47,7 +47,7 @@ public enum AuraTier {
     );
 
     public static final int MAX_SHOCKWAVE_HOLD_TICKS = 40;
-    public static final double MAX_LIGHT_SPHERE_RADIUS = 20.0;
+    public static final double MAX_LIGHT_SPHERE_RADIUS = 50.0;
 
     public final String itemName;
     public final float shockwaveDamage;
