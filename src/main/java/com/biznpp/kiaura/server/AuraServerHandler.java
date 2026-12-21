@@ -19,6 +19,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -204,13 +205,12 @@ public final class AuraServerHandler {
         AuraData data = AuraAttachments.get(player);
         Optional<AuraTier> tierOpt = data.tier();
         if (tierOpt.isEmpty()) {
-            player.displayClientMessage(Component.translatable("message.kiaura.no_aura"), true);
+            player.sendOverlayMessage(Component.translatable("message.kiaura.no_aura"));
             return;
         }
         if (data.cooldownTicks() > 0) {
-            player.displayClientMessage(
-                Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f),
-                true
+            player.sendOverlayMessage(
+                Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f)
             );
             return;
         }
@@ -299,8 +299,11 @@ public final class AuraServerHandler {
     }
 
     private static boolean isFriendlyPet(ServerPlayer owner, LivingEntity entity) {
-        if (entity instanceof OwnableEntity ownable && owner.getUUID().equals(ownable.getOwnerUUID())) {
-            return true;
+        if (entity instanceof OwnableEntity ownable) {
+            EntityReference<LivingEntity> ownerRef = ownable.getOwnerReference();
+            if (ownerRef != null && owner.getUUID().equals(ownerRef.getUUID())) {
+                return true;
+            }
         }
         return entity instanceof ServerPlayer other && owner.isAlliedTo(other);
     }
