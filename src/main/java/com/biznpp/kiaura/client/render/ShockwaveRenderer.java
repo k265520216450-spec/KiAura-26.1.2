@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Renders punchy expanding 3D shockwave rings, energy domes, skyward light pillars,
+ * Renders punchy expanding 3D shockwave rings, colossal energy domes, skyward light pillars,
  * and the growing Light Sphere [I] rising cleanly above the player's raised right palm.
  */
 public final class ShockwaveRenderer {
@@ -49,6 +49,7 @@ public final class ShockwaveRenderer {
             int tierOrd = wave.tier() != null ? wave.tier().ordinal() : 0;
             boolean bigBlast = wave.bigBlast();
             boolean giantSolar = wave.maxRadius() >= 22.0f;
+            boolean colossal = wave.maxRadius() >= 55.0f;
             int coreColor = wave.coreColor();
             int bodyColor = wave.bodyColor();
             int edgeColor = wave.edgeColor();
@@ -57,6 +58,8 @@ public final class ShockwaveRenderer {
             poseStack.pushPose();
             poseStack.translate(wave.x() - cam.x, wave.y() - cam.y, wave.z() - cam.z);
 
+            float domeExtra = colossal ? 10.5f : (giantSolar ? 3.5f : 0.0f);
+            float innerDomeExtra = colossal ? 6.5f : (giantSolar ? 2.4f : 0.0f);
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(SHOCKWAVE_TEX), (pose, ringVc) -> {
                 Matrix4f m = pose.pose();
                 drawDoubleRing(ringVc, m, radius, 0.16f, bodyColor, (bigBlast ? 0.88f : 0.78f) * fade);
@@ -66,26 +69,26 @@ public final class ShockwaveRenderer {
 
                 drawVerticalDomeRibbon(
                     ringVc, m, radius,
-                    bigBlast ? (3.2f + tierOrd * 1.65f + (giantSolar ? 3.5f : 0.0f)) : 2.15f,
-                    bodyColor, (bigBlast ? 0.64f : 0.54f) * fade, 28
+                    bigBlast ? (3.2f + tierOrd * 1.65f + domeExtra) : 2.15f,
+                    bodyColor, (bigBlast ? 0.64f : 0.54f) * fade, colossal ? 36 : 28
                 );
                 if (bigBlast) {
                     drawVerticalDomeRibbon(
                         ringVc, m, radius * 0.64f,
-                        2.3f + tierOrd * 1.15f + (giantSolar ? 2.4f : 0.0f),
-                        coreColor, 0.48f * fade, 22
+                        2.3f + tierOrd * 1.15f + innerDomeExtra,
+                        coreColor, 0.48f * fade, colossal ? 28 : 22
                     );
                 }
             });
 
-            if (bigBlast && (tierOrd >= AuraTier.DIAMOND.ordinal() || giantSolar) && t < 0.70f) {
-                float pillarAlpha = (1.0f - t / 0.70f) * (giantSolar ? 0.72f : 0.58f);
-                float pillarW = (1.4f + tierOrd * 0.7f + (giantSolar ? 2.2f : 0.0f)) * (1.0f - t * 0.42f);
-                float pillarH = 34.0f + tierOrd * 20.0f + (giantSolar ? 36.0f : 0.0f);
+            if (bigBlast && (tierOrd >= AuraTier.DIAMOND.ordinal() || giantSolar) && t < 0.75f) {
+                float pillarAlpha = (1.0f - t / 0.75f) * (colossal ? 0.82f : (giantSolar ? 0.72f : 0.58f));
+                float pillarW = (1.4f + tierOrd * 0.7f + (colossal ? 5.2f : (giantSolar ? 2.2f : 0.0f))) * (1.0f - t * 0.40f);
+                float pillarH = 34.0f + tierOrd * 20.0f + (colossal ? 75.0f : (giantSolar ? 36.0f : 0.0f));
                 collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, beamVc) -> {
                     Matrix4f m = pose.pose();
                     drawPillar(beamVc, m, pillarW, pillarH, sparkColor, pillarAlpha);
-                    drawPillar(beamVc, m, pillarW * 0.46f, pillarH * 0.88f, coreColor, pillarAlpha * 0.76f);
+                    drawPillar(beamVc, m, pillarW * 0.46f, pillarH * 0.90f, coreColor, pillarAlpha * 0.78f);
                 });
             }
 
@@ -116,7 +119,7 @@ public final class ShockwaveRenderer {
     ) {
         float ticks = data.lightSphereTicks() + partialTick;
         float seconds = ticks / 20.0f;
-        float sphereRadius = (float) Math.min(8.5, 0.45 + seconds * 0.72 + Math.pow(seconds, 1.35) * 0.14);
+        float sphereRadius = (float) Math.min(14.0, 0.45 + seconds * 0.85 + Math.pow(seconds, 1.38) * 0.16);
         float pulse = 1.0f + 0.03f * (float) Math.sin(ticks * 0.35f);
         float drawR = sphereRadius * pulse;
 
@@ -150,7 +153,7 @@ public final class ShockwaveRenderer {
         float beamLen = (float) Math.max(0.2, conduitTopY - handY);
         poseStack.pushPose();
         poseStack.translate(handX - cam.x, handY - cam.y, handZ - cam.z);
-        float beamW = 0.10f + Math.min(0.26f, drawR * 0.04f);
+        float beamW = 0.10f + Math.min(0.42f, drawR * 0.04f);
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, vc) -> {
             Matrix4f m = pose.pose();
             drawPillar(vc, m, beamW, beamLen, bodyColor, 0.56f);
@@ -164,9 +167,9 @@ public final class ShockwaveRenderer {
 
         collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, vc) -> {
             Matrix4f m = pose.pose();
-            drawSphereShell(vc, m, drawR * 0.40f, coreColor, 0.84f, 10, 14);
-            drawSphereShell(vc, m, drawR * 0.72f, bodyColor, 0.44f, 12, 16);
-            drawSphereShell(vc, m, drawR, edgeColor, 0.24f, 12, 18);
+            drawSphereShell(vc, m, drawR * 0.40f, coreColor, 0.84f, 12, 16);
+            drawSphereShell(vc, m, drawR * 0.72f, bodyColor, 0.44f, 14, 20);
+            drawSphereShell(vc, m, drawR, edgeColor, 0.24f, 14, 20);
         });
 
         // 3 tilted orbital energy rings swirling around the sphere
