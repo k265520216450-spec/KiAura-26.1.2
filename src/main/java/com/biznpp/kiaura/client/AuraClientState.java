@@ -63,7 +63,11 @@ public final class AuraClientState {
         int tierOrd = tier != null ? tier.ordinal() : 0;
         long duration;
         if (bigBlast) {
-            duration = (maxRadius >= 22.0f ? 1650L : 1050L) + tierOrd * 260L;
+            if (maxRadius >= 55.0f) {
+                duration = 3200L + tierOrd * 350L;
+            } else {
+                duration = (maxRadius >= 22.0f ? 1650L : 1050L) + tierOrd * 260L;
+            }
         } else {
             duration = 560L;
         }
@@ -73,7 +77,7 @@ public final class AuraClientState {
             System.currentTimeMillis(), duration
         ));
         float shakeBoost = bigBlast
-            ? (0.55f + tierOrd * 0.18f + (maxRadius >= 22.0f ? 0.35f : 0.0f))
+            ? (0.55f + tierOrd * 0.18f + (maxRadius >= 55.0f ? 0.55f : (maxRadius >= 22.0f ? 0.35f : 0.0f)))
             : 0.22f;
         shakeTrauma = Math.min(1.0f, shakeTrauma + shakeBoost);
     }
@@ -84,7 +88,7 @@ public final class AuraClientState {
 
     public static void updateLightSphereCamera(boolean active, float ratio, int ticks) {
         float targetZoom = active ? Math.min(1.0f, 0.45f + ratio * 0.55f) : 0.0f;
-        float extraGrowth = ticks > 100 ? Math.min(6.0f, (ticks - 100) / 40.0f) : 0.0f;
+        float extraGrowth = ticks > 80 ? Math.min(18.0f, (ticks - 80) / 9.0f) : 0.0f;
         float targetBonus = active ? (3.5f + ratio * 6.5f + extraGrowth) : 0.0f;
 
         float lerp = active ? 0.14f : 0.10f;
@@ -116,7 +120,7 @@ public final class AuraClientState {
 
     public static void tickShake() {
         if (shakeTrauma > 0.0f) {
-            shakeTrauma = Math.max(0.0f, shakeTrauma - 0.045f);
+            shakeTrauma = Math.max(0.0f, shakeTrauma - 0.040f);
         }
     }
 
