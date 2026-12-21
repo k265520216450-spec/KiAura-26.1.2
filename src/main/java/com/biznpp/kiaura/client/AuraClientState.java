@@ -27,13 +27,15 @@ public final class AuraClientState {
 
         public float currentRadius(long nowMs) {
             float t = progress(nowMs);
-            float eased = 1.0f - (float) Math.pow(1.0 - t, 3.0);
+            float eased = 1.0f - (float) Math.pow(1.0 - t, 3.2);
             return maxRadius * eased;
         }
     }
 
     private static final List<ActiveShockwave> SHOCKWAVES = new ArrayList<>();
     private static float shakeTrauma = 0.0f;
+    private static float lightSphereCameraZoom = 0.0f;
+    private static float lightSphereCameraBonus = 0.0f;
 
     private AuraClientState() {}
 
@@ -59,18 +61,46 @@ public final class AuraClientState {
         boolean bigBlast
     ) {
         int tierOrd = tier != null ? tier.ordinal() : 0;
-        long duration = bigBlast ? (900L + tierOrd * 240L) : 520L;
+        long duration;
+        if (bigBlast) {
+            duration = (maxRadius >= 22.0f ? 1650L : 1050L) + tierOrd * 260L;
+        } else {
+            duration = 560L;
+        }
         SHOCKWAVES.add(new ActiveShockwave(
             x, y, z, tier, maxRadius,
             coreColor, bodyColor, edgeColor, sparkColor, bigBlast,
             System.currentTimeMillis(), duration
         ));
-        float shakeBoost = bigBlast ? (0.35f + tierOrd * 0.2f) : 0.12f;
+        float shakeBoost = bigBlast
+            ? (0.55f + tierOrd * 0.18f + (maxRadius >= 22.0f ? 0.35f : 0.0f))
+            : 0.22f;
         shakeTrauma = Math.min(1.0f, shakeTrauma + shakeBoost);
     }
 
     public static void bumpShake(float targetMin) {
-        shakeTrauma = Math.max(shakeTrauma, Math.min(0.65f, targetMin));
+        shakeTrauma = Math.max(shakeTrauma, Math.min(0.75f, targetMin));
+    }
+
+    public static void updateLightSphereCamera(boolean active, float ratio, int ticks) {
+        float targetZoom = active ? Math.min(1.0f, 0.45f + ratio * 0.55f) : 0.0f;
+        float extraGrowth = ticks > 100 ? Math.min(6.0f, (ticks - 100) / 40.0f) : 0.0f;
+        float targetBonus = active ? (3.5f + ratio * 6.5f + extraGrowth) : 0.0f;
+
+        float lerp = active ? 0.14f : 0.10f;
+        lightSphereCameraZoom += (targetZoom - lightSphereCameraZoom) * lerp;
+        lightSphereCameraBonus += (targetBonus - lightSphereCameraBonus) * lerp;
+
+        if (!active && lightSphereCameraZoom < 0.002f) lightSphereCameraZoom = 0.0f;
+        if (!active && lightSphereCameraBonus < 0.002f) lightSphereCameraBonus = 0.0f;
+    }
+
+    public static float getLightSphereCameraZoom() {
+        return lightSphereCameraZoom;
+    }
+
+    public static float getLightSphereCameraBonus() {
+        return lightSphereCameraBonus;
     }
 
     public static List<ActiveShockwave> getActiveShockwaves() {
@@ -86,7 +116,7 @@ public final class AuraClientState {
 
     public static void tickShake() {
         if (shakeTrauma > 0.0f) {
-            shakeTrauma = Math.max(0.0f, shakeTrauma - 0.055f);
+            shakeTrauma = Math.max(0.0f, shakeTrauma - 0.045f);
         }
     }
 
