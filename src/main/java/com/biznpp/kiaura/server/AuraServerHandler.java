@@ -2,6 +2,7 @@ package com.biznpp.kiaura.server;
 
 import com.biznpp.kiaura.KiAuraMod;
 import com.biznpp.kiaura.aura.AuraAttachments;
+import com.biznpp.kiaura.aura.AuraColors;
 import com.biznpp.kiaura.aura.AuraData;
 import com.biznpp.kiaura.aura.AuraTier;
 import com.biznpp.kiaura.network.ShockwaveVisualPayload;
@@ -55,6 +56,15 @@ public final class AuraServerHandler {
         });
     }
 
+    public static void setColors(ServerPlayer player, AuraColors colors) {
+        AuraData data = AuraAttachments.get(player);
+        AuraColors sanitized = colors == null ? AuraColors.DEFAULT : colors.sanitized();
+        AuraData updated = data.withColors(sanitized);
+        if (!updated.equals(data)) {
+            AuraAttachments.set(player, updated);
+        }
+    }
+
     public static void setCharging(ServerPlayer player, boolean charging) {
         AuraData data = AuraAttachments.get(player);
         Optional<AuraTier> tierOpt = data.tier();
@@ -79,6 +89,40 @@ public final class AuraServerHandler {
             player.sendOverlayMessage(Component.translatable("message.kiaura.charge_released", steps, (int) bonusDmg, flyMult));
         }
         AuraAttachments.set(player, updated);
+    }
+
+    public static void setShockwaveCharging(ServerPlayer player, boolean holding) {
+        AuraData data = AuraAttachments.get(player);
+        Optional<AuraTier> tierOpt = data.tier();
+        if (tierOpt.isEmpty()) {
+            if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            }
+            if (holding) {
+                player.sendOverlayMessage(Component.translatable("message.kiaura.no_aura"));
+            }
+            return;
+        }
+
+        if (holding) {
+            if (data.cooldownTicks() > 0) {
+                if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                    AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+                }
+                player.sendOverlayMessage(Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f));
+                return;
+            }
+            if (!data.shockwaveCharging()) {
+                AuraTier tier = tierOpt.get();
+                AuraAttachments.set(player, data.withShockwaveCharge(true, 0));
+                if (player.level() instanceof ServerLevel level) {
+                    level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                        SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 0.85f, 0.62f + tier.ordinal() * 0.08f);
+                }
+            }
+        } else if (data.shockwaveCharging()) {
+            triggerShockwave(player, data.shockwaveHoldTicks());
+        }
     }
 
     public static void toggleBarrier(ServerPlayer player) {
@@ -111,8 +155,10 @@ public final class AuraServerHandler {
 
         Optional<AuraTier> tierOpt = next.tier();
         if (tierOpt.isEmpty()) {
-            if (!data.equals(AuraData.EMPTY)) {
-                AuraAttachments.set(player, AuraData.EMPTY);
+            // Reset aura state while preserving custom AuraColors
+            AuraData cleared = data.withTier(null);
+            if (!data.equals(cleared)) {
+                AuraAttachments.set(player, cleared);
             }
             removeModifiers(player);
             restoreFlight(player);
@@ -131,6 +177,21 @@ public final class AuraServerHandler {
                 next = next.withChargeState(next.chargeTicks(), next.chargeDecayTicks() - 1);
             } else {
                 next = next.withChargeState(Math.max(0, next.chargeTicks() - 2), 0);
+            }
+        }
+
+        if (next.shockwaveCharging()) {
+            if (next.cooldownTicks() > 0) {
+                next = next.withShockwaveCharge(false, 0);
+            } else {
+                int prevHold = next.shockwaveHoldTicks();
+                int newHold = Math.min(AuraTier.MAX_SHOCKWAVE_HOLD_TICKS, prevHold + 1);
+                next = next.withShockwaveCharge(true, newHold);
+                if (player.level() instanceof ServerLevel level) {
+                    boolean justMaxed = prevHold < AuraTier.MAX_SHOCKWAVE_HOLD_TICKS
+                        && newHold >= AuraTier.MAX_SHOCKWAVE_HOLD_TICKS;
+                    tickShockwaveCharge(level, player, tier, next, justMaxed);
+                }
             }
         }
 
@@ -180,9 +241,13 @@ public final class AuraServerHandler {
             }
         }
 
-        // Keep visual pulse under 10 blocks so ShockwaveRenderer skips the skyward pillar
+        AuraColors resolved = data.resolvedColors(tier);
         float pulseRadius = Math.min(9.5f, 2.5f + tier.ordinal() * 0.7f + ratio * 4.5f);
-        ShockwaveVisualPayload pulse = new ShockwaveVisualPayload(x, y + 0.12, z, tier.itemName, pulseRadius);
+        ShockwaveVisualPayload pulse = new ShockwaveVisualPayload(
+            x, y + 0.12, z, tier.itemName, pulseRadius,
+            resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
+            false
+        );
         ServerPlayNetworking.send(player, pulse);
         for (ServerPlayer nearby : PlayerLookup.around(level, player.position(), 40.0)) {
             if (nearby != player) {
@@ -199,6 +264,46 @@ public final class AuraServerHandler {
             double strength = 0.35 + ratio * 0.4;
             e.push((delta.x / dist) * strength, 0.12, (delta.z / dist) * strength);
             e.hurtMarked = true;
+        }
+    }
+
+    private static void tickShockwaveCharge(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data, boolean justMaxed) {
+        float holdRatio = data.shockwaveHoldRatio();
+        AuraColors resolved = data.resolvedColors(tier);
+        double x = player.getX(), y = player.getY(), z = player.getZ();
+
+        if (justMaxed) {
+            level.playSound(null, x, y, z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.75f, 1.25f);
+            level.sendParticles(ParticleTypes.END_ROD, x, y + 1.0, z, 18, 0.6, 0.9, 0.6, 0.25);
+        }
+
+        if (player.tickCount % 5 != 0) return;
+
+        level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS,
+            0.65f + holdRatio * 0.55f, 0.65f + holdRatio * 0.70f);
+
+        float pulseRadius = Math.min(8.5f, 2.2f + tier.ordinal() * 0.5f + holdRatio * 4.0f);
+        ShockwaveVisualPayload pulse = new ShockwaveVisualPayload(
+            x, y + 0.12, z, tier.itemName, pulseRadius,
+            resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
+            false
+        );
+        ServerPlayNetworking.send(player, pulse);
+        for (ServerPlayer nearby : PlayerLookup.around(level, player.position(), 40.0)) {
+            if (nearby != player) {
+                ServerPlayNetworking.send(nearby, pulse);
+            }
+        }
+
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 1.35f);
+        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.15f);
+        int points = 12 + Math.round(holdRatio * 12.0f);
+        double ringR = 1.2 + holdRatio * 1.4;
+        for (int i = 0; i < points; i++) {
+            double angle = (2.0 * Math.PI * i) / points + player.tickCount * 0.15;
+            double px = x + Math.cos(angle) * ringR;
+            double pz = z + Math.sin(angle) * ringR;
+            level.sendParticles(i % 2 == 0 ? coreDust : sparkDust, px, y + 0.35 + holdRatio * 0.85, pz, 1, 0.06, 0.12, 0.06, 0.02);
         }
     }
 
@@ -345,32 +450,49 @@ public final class AuraServerHandler {
     }
 
     public static void triggerShockwave(ServerPlayer player) {
+        triggerShockwave(player, AuraAttachments.get(player).shockwaveHoldTicks());
+    }
+
+    public static void triggerShockwave(ServerPlayer player, int holdTicks) {
         AuraData data = AuraAttachments.get(player);
         Optional<AuraTier> tierOpt = data.tier();
         if (tierOpt.isEmpty()) {
+            if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            }
             player.sendOverlayMessage(Component.translatable("message.kiaura.no_aura"));
             return;
         }
         if (data.cooldownTicks() > 0) {
+            if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            }
             player.sendOverlayMessage(Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f));
             return;
         }
 
         AuraTier tier = tierOpt.get();
+        int clampedHold = Math.max(0, Math.min(AuraTier.MAX_SHOCKWAVE_HOLD_TICKS, holdTicks));
+        float holdRatio = (float) clampedHold / (float) AuraTier.MAX_SHOCKWAVE_HOLD_TICKS;
         int steps = data.chargeSteps();
         float chargeRatio = data.chargeRatio(tier);
-        float totalDamage = tier.shockwaveDamage + steps * tier.chargeDamageStep;
-        double radius = tier.shockwaveRadius * (1.0 + chargeRatio * 0.45);
+
+        float baseDamage = tier.shockwaveDamage + (tier.chargeBurstDamage - tier.shockwaveDamage) * holdRatio;
+        float totalDamage = baseDamage + steps * tier.chargeDamageStep;
+        double radius = tier.shockwaveRadius * (1.0 + chargeRatio * 0.45 + holdRatio * 0.35);
 
         AuraAttachments.set(player, data.startCooldown(tier));
 
         if (!(player.level() instanceof ServerLevel level)) return;
         Vec3 center = player.position().add(0.0, 0.9, 0.0);
 
-        level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.4f + tier.ordinal() * 0.3f, 0.72f);
-        level.playSound(null, center.x, center.y, center.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.2f, 0.65f + tier.ordinal() * 0.1f);
-        if (tier == AuraTier.NETHERITE) {
-            level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 1.8f, 0.78f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS,
+            1.4f + tier.ordinal() * 0.3f + holdRatio * 0.4f, 0.72f - holdRatio * 0.08f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS,
+            1.2f + holdRatio * 0.4f, 0.65f + tier.ordinal() * 0.1f);
+        if (tier == AuraTier.NETHERITE || (tier == AuraTier.DIAMOND && holdRatio >= 0.95f)) {
+            level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS,
+                1.8f + holdRatio * 0.4f, 0.78f);
         }
 
         AABB area = player.getBoundingBox().inflate(radius);
@@ -388,8 +510,9 @@ public final class AuraServerHandler {
             if (dir.lengthSqr() < 0.0001) dir = new Vec3(0, 1, 0);
             Vec3 horizontal = new Vec3(dir.x, 0, dir.z);
             if (horizontal.lengthSqr() > 0.0001) horizontal = horizontal.normalize();
-            double impulse = (1.6 + tier.ordinal() * 0.75 + chargeRatio * 0.9) * Math.max(0.45, 1.0 - (dist / radius) * 0.45);
-            target.push(horizontal.x * impulse, 0.75 + tier.ordinal() * 0.2, horizontal.z * impulse);
+            double impulse = (1.6 + tier.ordinal() * 0.75 + chargeRatio * 0.9 + holdRatio * 0.65)
+                * Math.max(0.45, 1.0 - (dist / radius) * 0.45);
+            target.push(horizontal.x * impulse, 0.75 + tier.ordinal() * 0.2 + holdRatio * 0.25, horizontal.z * impulse);
             target.hurtMarked = true;
 
             if (tier.slowsEnemies) {
@@ -400,22 +523,29 @@ public final class AuraServerHandler {
             }
         }
 
-        DustParticleOptions coreDust = new DustParticleOptions(tier.coreColor, 2.0f);
-        DustParticleOptions midDust = new DustParticleOptions(tier.midColor, 2.6f);
-        int ringPoints = 48 + tier.ordinal() * 20;
+        AuraColors resolved = data.resolvedColors(tier);
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 2.0f);
+        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 2.6f);
+        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.6f);
+        int ringPoints = 48 + tier.ordinal() * 20 + Math.round(holdRatio * 24.0f);
         for (int i = 0; i < ringPoints; i++) {
             double angle = (2.0 * Math.PI * i) / ringPoints;
-            double speed = 0.65 + tier.ordinal() * 0.25 + chargeRatio * 0.35;
-            level.sendParticles(midDust, center.x, center.y, center.z, 0, Math.cos(angle) * speed, 0.04, Math.sin(angle) * speed, 1.0);
+            double speed = 0.65 + tier.ordinal() * 0.25 + chargeRatio * 0.35 + holdRatio * 0.3;
+            level.sendParticles(bodyDust, center.x, center.y, center.z, 0, Math.cos(angle) * speed, 0.04, Math.sin(angle) * speed, 1.0);
             if (i % 2 == 0) {
                 level.sendParticles(coreDust, center.x + Math.cos(angle) * 1.4, center.y, center.z + Math.sin(angle) * 1.4, 1, 0.15, 0.35, 0.15, 0.08);
             }
+            if (holdRatio > 0.25f && i % 3 == 0) {
+                level.sendParticles(sparkDust, center.x + Math.cos(angle) * 1.8, center.y + 0.5, center.z + Math.sin(angle) * 1.8, 1, 0.2, 0.5, 0.2, 0.12);
+            }
         }
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y, center.z, 1, 0, 0, 0, 0);
-        level.sendParticles(ParticleTypes.END_ROD, center.x, center.y, center.z, 32, 0.8, 1.2, 0.8, 0.35);
+        level.sendParticles(ParticleTypes.END_ROD, center.x, center.y, center.z, 32 + Math.round(holdRatio * 24.0f), 0.8, 1.2, 0.8, 0.35);
 
         ShockwaveVisualPayload visual = new ShockwaveVisualPayload(
-            center.x, player.getY() + 0.15, center.z, tier.itemName, (float) radius
+            center.x, player.getY() + 0.15, center.z, tier.itemName, (float) radius,
+            resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
+            true
         );
         ServerPlayNetworking.send(player, visual);
         for (ServerPlayer nearby : PlayerLookup.around(level, center, radius + 48.0)) {
