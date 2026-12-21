@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Renders expanding 3D shockwave rings, energy domes, and skyward light pillars
- * for [G] Shockwave bursts (small [F] charge pulses skip the skyward pillar).
+ * using custom 4-layer AuraColors (small [F]/[G] charge pulses skip the skyward pillar).
  */
 public final class ShockwaveRenderer {
     private static final Identifier SHOCKWAVE_TEX = KiAuraMod.id("textures/effect/aura_shockwave.png");
@@ -41,25 +41,47 @@ public final class ShockwaveRenderer {
             float t = wave.progress(now);
             float radius = Math.max(0.5f, wave.currentRadius(now));
             float fade = (1.0f - t) * (1.0f - t);
-            AuraTier tier = wave.tier();
+            int tierOrd = wave.tier() != null ? wave.tier().ordinal() : 0;
+            boolean bigBlast = wave.bigBlast();
+            int coreColor = wave.coreColor();
+            int bodyColor = wave.bodyColor();
+            int edgeColor = wave.edgeColor();
+            int sparkColor = wave.sparkColor();
 
             poseStack.pushPose();
             poseStack.translate(wave.x() - cam.x, wave.y() - cam.y, wave.z() - cam.z);
 
             collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(SHOCKWAVE_TEX), (pose, ringVc) -> {
                 Matrix4f m = pose.pose();
-                drawHorizontalRing(ringVc, m, radius, 0.15f, tier.midColor, 0.85f * fade);
-                drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, tier.coreColor, 0.58f * fade);
-                drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, tier.outerColor, 0.52f * fade);
-                drawVerticalDomeRibbon(ringVc, m, radius, (wave.maxRadius() < 10.0f ? 1.6f : 2.2f + tier.ordinal() * 1.4f), tier.midColor, 0.58f * fade, 24);
+                drawHorizontalRing(ringVc, m, radius, 0.15f, bodyColor, 0.85f * fade);
+                drawHorizontalRing(ringVc, m, radius * 0.85f, 0.45f, coreColor, 0.62f * fade);
+                drawHorizontalRing(ringVc, m, radius * 0.72f, radius * 0.16f, edgeColor, 0.55f * fade);
+                if (bigBlast) {
+                    drawHorizontalRing(ringVc, m, radius * 1.06f, 0.28f, sparkColor, 0.52f * fade);
+                }
+                drawVerticalDomeRibbon(
+                    ringVc, m, radius,
+                    bigBlast ? (2.4f + tierOrd * 1.45f) : 1.6f,
+                    bodyColor, 0.58f * fade, 24
+                );
+                if (bigBlast) {
+                    drawVerticalDomeRibbon(
+                        ringVc, m, radius * 0.62f,
+                        1.8f + tierOrd * 0.95f,
+                        coreColor, 0.48f * fade, 20
+                    );
+                }
             });
 
-            if (wave.maxRadius() >= 10.0f && tier.ordinal() >= AuraTier.DIAMOND.ordinal() && t < 0.65f) {
+            if (bigBlast && tierOrd >= AuraTier.DIAMOND.ordinal() && t < 0.65f) {
                 float pillarAlpha = (1.0f - t / 0.65f) * 0.65f;
-                float pillarW = (1.2f + tier.ordinal() * 0.65f) * (1.0f - t * 0.45f);
-                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, beamVc) ->
-                    drawPillar(beamVc, pose.pose(), pillarW, 28.0f + tier.ordinal() * 18.0f, tier.accentColor, pillarAlpha)
-                );
+                float pillarW = (1.2f + tierOrd * 0.65f) * (1.0f - t * 0.45f);
+                float pillarH = 28.0f + tierOrd * 18.0f;
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, beamVc) -> {
+                    Matrix4f m = pose.pose();
+                    drawPillar(beamVc, m, pillarW, pillarH, sparkColor, pillarAlpha);
+                    drawPillar(beamVc, m, pillarW * 0.48f, pillarH * 0.85f, coreColor, pillarAlpha * 0.82f);
+                });
             }
 
             poseStack.popPose();
