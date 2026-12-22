@@ -9,7 +9,9 @@
     "ResultSlotMixin"
   ],
   "client": [
-    "client.CameraShakeMixin"
+    "client.CameraShakeMixin",
+    "LightSphereCameraMixin",
+    "LightSpherePoseMixin"
   ],
   "injectors": {
     "defaultRequire": 1
