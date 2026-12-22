@@ -6,6 +6,12 @@ import com.biznpp.kiaura.AuraSyncPayload;
 import com.biznpp.kiaura.AuraTier;
 import com.biznpp.kiaura.ComboShockwavePayload;
 import com.biznpp.kiaura.ShockwaveVisualPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 import java.util.Map;
@@ -14,8 +20,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class ClientAuraState {
-    private static final int MAX_SHOCKWAVES = 24;
+    private static final int MAX_SHOCKWAVES = 28;
     private static final int MAX_SHAKE_TICKS = 45;
+    public static final float LIGHT_SPHERE_FLIGHT_SPEED = 2.2f;
 
     public static final class ActiveShockwave {
         public final double x, y, z;
@@ -49,12 +56,45 @@ public final class ClientAuraState {
         }
     }
 
+    public static final class FlyingLightSphere {
+        public Vec3 prevPos;
+        public Vec3 pos;
+        public final Vec3 dir;
+        public final float speed;
+        public final float orbRadius;
+        public final int coreRgb, bodyRgb, rimRgb, lightningRgb;
+        public int ageTicks = 0;
+        public final int maxTicks;
+        public final List<Vec3> trail = new CopyOnWriteArrayList<>();
+
+        public FlyingLightSphere(Vec3 start, Vec3 dir, float speed, float orbRadius, int maxTicks, AuraColors c) {
+            this.prevPos = start;
+            this.pos = start;
+            this.dir = dir.normalize();
+            this.speed = speed;
+            this.orbRadius = Math.max(0.8f, orbRadius);
+            this.maxTicks = maxTicks;
+            this.coreRgb = c.coreRgb;
+            this.bodyRgb = c.bodyRgb;
+            this.rimRgb = c.rimRgb;
+            this.lightningRgb = c.lightningRgb;
+            this.trail.add(start);
+        }
+
+        public Vec3 renderPos(float partialTick) {
+            return prevPos.lerp(pos, partialTick);
+        }
+    }
+
     private static final Map<UUID, AuraData> PLAYER_AURA = new ConcurrentHashMap<>();
     private static final List<ActiveShockwave> SHOCKWAVES = new CopyOnWriteArrayList<>();
+    private static final List<FlyingLightSphere> FLYING_SPHERES = new CopyOnWriteArrayList<>();
 
     public static float shakeAmplitude = 0.0f;
     public static int shakeTicksRemaining = 0;
     public static int shakeTotalTicks = 1;
+
+    private static float lightSphereCameraBonus = 0.0f;
 
     private ClientAuraState() {}
 
@@ -69,7 +109,12 @@ public final class ClientAuraState {
     public static void applySync(AuraSyncPayload pkt) {
         AuraData data = getOrCreate(pkt.playerUuid());
         data.equippedTier = AuraTier.byOrdinalOrNull(pkt.tierOrdinal());
-        data.colors.copyFrom(pkt.colors());
+        // Khóa màu theo đúng bậc vật phẩm
+        if (data.equippedTier != null) {
+            data.colors.copyFrom(AuraColors.forTier(data.equippedTier.ordinal()));
+        } else {
+            data.colors.copyFrom(pkt.colors());
+        }
         data.chargingKi = pkt.chargingKi();
         data.kiCharge = pkt.kiCharge();
         data.kiChargeTicks = pkt.kiChargeTicks();
@@ -83,6 +128,32 @@ public final class ClientAuraState {
         data.lightSphereCooldown = pkt.lightSphereCooldown();
         data.barrierEnabled = pkt.barrierEnabled();
         data.comboWindowTicks = pkt.comboWindowTicks();
+    }
+
+    public static void updateLightSphereCamera(boolean active, float orbRadius) {
+        float targetBonus = active ? Math.min(36.0f, 4.5f + orbRadius * 2.1f) : 0.0f;
+        float lerp = active ? 0.14f : 0.08f;
+        lightSphereCameraBonus += (targetBonus - lightSphereCameraBonus) * lerp;
+        if (!active && lightSphereCameraBonus < 0.01f) {
+            lightSphereCameraBonus = 0.0f;
+        }
+    }
+
+    public static float getLightSphereCameraBonus() {
+        return lightSphereCameraBonus;
+    }
+
+    public static void launchLocalSphere(Player player, AuraTier tier, float holdTicks) {
+        if (player == null || tier == null) return;
+        float orbR = tier.computeLightSphereOrbRadius(holdTicks);
+        Vec3 look = player.getLookAngle().normalize();
+        Vec3 start = player.getEyePosition().add(look.scale(1.6 + Math.min(3.5, orbR * 0.45))).add(0, Math.min(3.0, orbR * 0.35), 0);
+        AuraColors c = AuraColors.forTier(tier.ordinal());
+        FLYING_SPHERES.add(new FlyingLightSphere(start, look, LIGHT_SPHERE_FLIGHT_SPEED, Math.min(7.5f, orbR), 42, c));
+    }
+
+    public static List<FlyingLightSphere> getFlyingSpheres() {
+        return FLYING_SPHERES;
     }
 
     public static void addShockwave(ShockwaveVisualPayload p) {
@@ -131,11 +202,34 @@ public final class ClientAuraState {
 
         SHOCKWAVES.removeIf(sw -> ++sw.ageTicks >= sw.maxTicks);
 
-        // Dự đoán tăng mượt số tick đang tụ giữa các nhịp sync của server
+        // Cập nhật đường bay của quả cầu Mặt Trời mini trên client cho mượt
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && mc.player != null) {
+            FLYING_SPHERES.removeIf(fs -> {
+                fs.prevPos = fs.pos;
+                Vec3 next = fs.pos.add(fs.dir.scale(fs.speed));
+                BlockHitResult hit = mc.level.clip(new ClipContext(
+                        fs.pos, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+                fs.ageTicks++;
+                if (hit.getType() != HitResult.Type.MISS || fs.ageTicks >= fs.maxTicks) {
+                    Vec3 end = hit.getType() != HitResult.Type.MISS ? hit.getLocation() : next;
+                    fs.pos = end;
+                    return true;
+                }
+                fs.pos = next;
+                fs.trail.add(next);
+                while (fs.trail.size() > 14) {
+                    fs.trail.remove(0);
+                }
+                return false;
+            });
+        }
+
+        // Tăng mượt số tick tụ chiêu giữa các lần đồng bộ server
         for (AuraData data : PLAYER_AURA.values()) {
             if (data.equippedTier == null) continue;
             if (data.chargingKi && data.kiChargeTicks < data.equippedTier.maxChargeTicks) {
-                data.kiChargeTicks = Math.min(data.equippedTier.maxChargeTicks, data.kiChargeTicks + 2);
+                data.kiChargeTicks = Math.min(data.equippedTier.maxChargeTicks, data.kiChargeTicks + 1);
                 data.kiCharge = data.kiChargeRatio();
             }
             if (data.chargingShockwave && data.shockwaveHoldTicks < AuraTier.MAX_SHOCKWAVE_HOLD_TICKS) {
@@ -155,12 +249,17 @@ public final class ClientAuraState {
 
     public static AuraColors localColors(UUID localUuid) {
         AuraData d = PLAYER_AURA.get(localUuid);
-        return d != null ? d.colors : AuraColors.defaultColors();
+        if (d != null && d.equippedTier != null) {
+            return AuraColors.forTier(d.equippedTier.ordinal());
+        }
+        return AuraColors.defaultColors();
     }
 
     public static void clear() {
         PLAYER_AURA.clear();
         SHOCKWAVES.clear();
+        FLYING_SPHERES.clear();
+        lightSphereCameraBonus = 0.0f;
         shakeAmplitude = 0.0f;
         shakeTicksRemaining = 0;
         shakeTotalTicks = 1;
