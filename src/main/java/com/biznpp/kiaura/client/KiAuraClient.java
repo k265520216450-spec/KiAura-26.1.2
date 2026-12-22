@@ -2,29 +2,23 @@ package com.biznpp.kiaura.client;
 
 import com.biznpp.kiaura.AuraActionPayload;
 import com.biznpp.kiaura.AuraColors;
-import com.biznpp.kiaura.ComboShockwavePayload;
 import com.biznpp.kiaura.AuraSyncPayload;
+import com.biznpp.kiaura.ComboShockwavePayload;
+import com.biznpp.kiaura.KiAuraMod;
 import com.biznpp.kiaura.LightSpherePayload;
 import com.biznpp.kiaura.ShockwavePayload;
 import com.biznpp.kiaura.ShockwaveVisualPayload;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.KeyMapping;
 import org.lwjgl.glfw.GLFW;
 
-/**
- * Client entrypoint for KiAura V5:
- * - [O] AuraSlotScreen (slot + 6 presets + 4-layer RGB/HEX)
- * - [F] Van Ki / Flight
- * - [G] Shockwave (hold to charge, release to detonate)
- * - [I] Hoi tu anh sang (hold to converge sphere, release for crater blast)
- * Note: On MC 26.1.2 verify KeyMappingHelper / HudElementRegistry if Fabric API replaced legacy helpers.
- */
 public class KiAuraClient implements ClientModInitializer {
     private static KeyMapping keyOpenMenu;
     private static KeyMapping keyChargeKi;
@@ -39,14 +33,16 @@ public class KiAuraClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        keyOpenMenu = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kiaura.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_O, "key.categories.kiaura"));
-        keyChargeKi = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kiaura.charge_ki", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, "key.categories.kiaura"));
-        keyShockwave = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kiaura.shockwave", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.kiaura"));
-        keyLightSphere = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.kiaura.light_sphere", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, "key.categories.kiaura"));
+        KeyMapping.Category keyCategory = KeyMapping.Category.register(KiAuraMod.id("keys"));
+
+        keyOpenMenu = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kiaura.open_menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_O, keyCategory));
+        keyChargeKi = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kiaura.charge_ki", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F, keyCategory));
+        keyShockwave = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kiaura.shockwave", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, keyCategory));
+        keyLightSphere = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kiaura.light_sphere", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, keyCategory));
 
         // S2C receivers
         ClientPlayNetworking.registerGlobalReceiver(AuraSyncPayload.TYPE, (pkt, ctx) ->
@@ -56,16 +52,12 @@ public class KiAuraClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(ComboShockwavePayload.TYPE, (pkt, ctx) ->
                 ctx.client().execute(() -> ClientAuraState.addComboBurst(pkt)));
 
-        // HUD overlay
-        HudRenderCallback.EVENT.register(AuraHudOverlay::render);
+        // HUD overlay (Fabric 26.1.2)
+        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, KiAuraMod.id("aura_hud"), AuraHudOverlay::render);
 
-        // 3D world rendering (body-hugging aura + shockwave domes)
-        WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> {
-            if (ctx.matrixStack() == null || ctx.consumers() == null) return;
-            var pos = ctx.camera().getPosition();
-            AuraRenderLayer.renderWorldAuras(ctx.matrixStack(), ctx.consumers(), pos.x, pos.y, pos.z, ctx.tickCounter().getGameTimeDeltaPartialTick(true));
-            ShockwaveRenderer.render(ctx.matrixStack(), ctx.consumers(), pos.x, pos.y, pos.z, ctx.tickCounter().getGameTimeDeltaPartialTick(true));
-        });
+        // 3D world rendering (Fabric 26.1.2 - các bước sau sẽ chỉnh chữ ký hàm render của 2 class này cho khớp)
+        LevelRenderEvents.COLLECT_SUBMITS.register(AuraRenderLayer::renderWorldAuras);
+        LevelRenderEvents.COLLECT_SUBMITS.register(ShockwaveRenderer::render);
 
         // Tick polling
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
