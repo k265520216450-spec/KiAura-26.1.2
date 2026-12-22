@@ -8,13 +8,13 @@ public final class ModPackets {
 
     public static void registerPayloadTypes() {
         // C2S
-        PayloadTypeRegistry.playC2S().register(AuraActionPayload.TYPE, AuraActionPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(LightSpherePayload.TYPE, LightSpherePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(AuraActionPayload.TYPE, AuraActionPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ShockwavePayload.TYPE, ShockwavePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(LightSpherePayload.TYPE, LightSpherePayload.CODEC);
         // S2C
-        PayloadTypeRegistry.playS2C().register(AuraSyncPayload.TYPE, AuraSyncPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(ComboShockwavePayload.TYPE, ComboShockwavePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AuraSyncPayload.TYPE, AuraSyncPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ShockwaveVisualPayload.TYPE, ShockwaveVisualPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ComboShockwavePayload.TYPE, ComboShockwavePayload.CODEC);
     }
 
     public static void registerServerReceivers() {
