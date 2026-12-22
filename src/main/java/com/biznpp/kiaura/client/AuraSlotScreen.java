@@ -7,7 +7,7 @@ import com.biznpp.kiaura.AuraItem;
 import com.biznpp.kiaura.AuraTier;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -164,7 +164,7 @@ public class AuraSlotScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         int left = this.width / 2 - 175;
         int top = this.height / 2 - 110;
         int panelW = 350;
@@ -179,20 +179,20 @@ public class AuraSlotScreen extends Screen {
         g.fill(left + panelW - 2, top, left + panelW, top + panelH, border);
 
         // Title
-        g.drawCenteredString(this.font, this.title, this.width / 2, top + 8, AuraColors.argb(workingColors.coreRgb, 255));
+        g.centeredText(this.font, this.title, this.width / 2, top + 8, AuraColors.argb(workingColors.coreRgb, 255));
 
         // Left column: Equipped info & stats
         Minecraft mc = Minecraft.getInstance();
         AuraData data = mc.player != null ? ClientAuraState.get(mc.player.getUUID()) : null;
-        g.drawString(this.font, Component.translatable("gui.kiaura.equipped"), left + 12, top + 24, 0xFFCBD5E1, false);
+        g.text(this.font, Component.translatable("gui.kiaura.equipped"), left + 12, top + 24, 0xFFCBD5E1, false);
         if (data != null && data.equippedTier != null) {
             AuraTier t = data.equippedTier;
-            g.renderItem(new ItemStack(t.getAuraItem()), left + 12, top + 36);
-            g.drawString(this.font, t.displayNameVi, left + 32, top + 37, AuraColors.argb(workingColors.bodyRgb, 255), true);
-            g.drawString(this.font, String.format("HP+%.0f ATK+%.1f SPD+%.0f%%", t.bonusHealth, t.bonusAttack, t.bonusSpeed * 100),
+            g.item(new ItemStack(t.getAuraItem()), left + 12, top + 36);
+            g.text(this.font, t.displayNameVi, left + 32, top + 37, AuraColors.argb(workingColors.bodyRgb, 255), true);
+            g.text(this.font, String.format("HP+%.0f ATK+%.1f SPD+%.0f%%", t.bonusHealth, t.bonusAttack, t.bonusSpeed * 100),
                     left + 12, top + 80, 0xFF94E2D5, false);
         } else {
-            g.drawString(this.font, Component.translatable("gui.kiaura.none"), left + 12, top + 38, 0xFF94A3B8, false);
+            g.text(this.font, Component.translatable("gui.kiaura.none"), left + 12, top + 38, 0xFF94A3B8, false);
         }
 
         // Swatch preview of all 4 layers (Core -> Body -> Rim -> Lightning)
@@ -205,12 +205,12 @@ public class AuraSlotScreen extends Screen {
 
         // Right labels + HEX readout
         int rx = left + 165;
-        g.drawString(this.font, Component.translatable("gui.kiaura.presets"), rx, top + 24, 0xFFCBD5E1, false);
-        g.drawString(this.font, Component.translatable("gui.kiaura.layers"), rx, top + 77, 0xFFCBD5E1, false);
+        g.text(this.font, Component.translatable("gui.kiaura.presets"), rx, top + 24, 0xFFCBD5E1, false);
+        g.text(this.font, Component.translatable("gui.kiaura.layers"), rx, top + 77, 0xFFCBD5E1, false);
 
         int selRgb = workingColors.getLayer(selectedLayer);
         String hex = AuraColors.toHex(selRgb);
-        g.drawString(this.font, Component.translatable(LAYER_KEYS[selectedLayer]).getString() + ": " + hex,
+        g.text(this.font, Component.translatable(LAYER_KEYS[selectedLayer]).getString() + ": " + hex,
                 rx, top + 110, AuraColors.argb(selRgb, 255), true);
         g.fill(rx + 122, top + 108, rx + 172, top + 118, AuraColors.argb(selRgb, 255));
 
@@ -218,17 +218,17 @@ public class AuraSlotScreen extends Screen {
         drawChannelValue(g, rx, top + 144, "G", AuraColors.green(selRgb), 0xFF55FF55);
         drawChannelValue(g, rx, top + 164, "B", AuraColors.blue(selRgb), 0xFF5599FF);
 
-        super.render(g, mouseX, mouseY, partialTick);
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 
-    private void drawChannelValue(GuiGraphics g, int rx, int y, String label, int value, int barCol) {
-        g.drawString(this.font, label, rx + 4, y + 4, barCol, true);
+    private void drawChannelValue(GuiGraphicsExtractor g, int rx, int y, String label, int value, int barCol) {
+        g.text(this.font, label, rx + 4, y + 4, barCol, true);
         int bx = rx + 66;
         int bw = 58;
         g.fill(bx, y + 2, bx + bw, y + 14, 0xAA1E293B);
         int fw = (int) (bw * (value / 255.0f));
         g.fill(bx, y + 2, bx + fw, y + 14, barCol);
-        g.drawCenteredString(this.font, String.valueOf(value), bx + bw / 2, y + 4, 0xFFFFFFFF);
+        g.centeredText(this.font, String.valueOf(value), bx + bw / 2, y + 4, 0xFFFFFFFF);
     }
 
     @Override
