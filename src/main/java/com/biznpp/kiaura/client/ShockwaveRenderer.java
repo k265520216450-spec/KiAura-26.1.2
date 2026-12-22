@@ -4,19 +4,26 @@ import com.biznpp.kiaura.AuraColors;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 /** Renders expanding [G] Shockwave & [I] Light Sphere detonation rings using aura_vortex_ring.png. */
 public final class ShockwaveRenderer {
     private ShockwaveRenderer() {}
 
-    public static void render(PoseStack ps, MultiBufferSource buffers,
-                              double camX, double camY, double camZ, float partialTick) {
-        RenderType ringType = RenderType.entityTranslucent(AuraRenderLayer.VORTEX_RING);
-        VertexConsumer vc = buffers.getBuffer(ringType);
+    public static void render(LevelRenderContext context) {
+        PoseStack ps = context.poseStack();
+        SubmitNodeCollector collector = context.submitNodeCollector();
+        if (ps == null || collector == null) return;
+
+        Vec3 cam = context.levelState().cameraRenderState.pos;
+        float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        var ringType = RenderTypes.entityTranslucentEmissive(AuraRenderLayer.VORTEX_RING);
 
         for (ClientAuraState.ActiveShockwave sw : ClientAuraState.getShockwaves()) {
             float progress = Math.min(1.0f, (sw.ageTicks + partialTick) / sw.maxTicks);
@@ -26,16 +33,21 @@ public final class ShockwaveRenderer {
             if (alpha <= 4) continue;
 
             ps.pushPose();
-            ps.translate(sw.x - camX, sw.y - camY + 0.08, sw.z - camZ);
+            ps.translate(sw.x - cam.x, sw.y - cam.y + 0.08, sw.z - cam.z);
             ps.mulPose(Axis.YP.rotationDegrees(progress * (sw.isLightSphere ? 260.0f : 140.0f)));
-            drawFlatQuad(ps.last().pose(), vc, rad, sw.bodyRgb, alpha);
+            collector.submitCustomGeometry(ps, ringType, (pose, vc) ->
+                    drawFlatQuad(pose.pose(), vc, rad, sw.bodyRgb, alpha));
 
             if (sw.isLightSphere) {
                 ps.mulPose(Axis.XP.rotationDegrees(90.0f));
-                drawFlatQuad(ps.last().pose(), vc, rad * 0.85f, sw.rimRgb, (int) (alpha * 0.85f));
+                int subAlpha = (int) (alpha * 0.85f);
+                collector.submitCustomGeometry(ps, ringType, (pose, vc) ->
+                        drawFlatQuad(pose.pose(), vc, rad * 0.85f, sw.rimRgb, subAlpha));
             } else {
                 ps.translate(0.0, 0.35 + progress * 0.8, 0.0);
-                drawFlatQuad(ps.last().pose(), vc, rad * 0.72f, sw.rimRgb, (int) (alpha * 0.75f));
+                int subAlpha = (int) (alpha * 0.75f);
+                collector.submitCustomGeometry(ps, ringType, (pose, vc) ->
+                        drawFlatQuad(pose.pose(), vc, rad * 0.72f, sw.rimRgb, subAlpha));
             }
             ps.popPose();
         }
