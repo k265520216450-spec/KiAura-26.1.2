@@ -7,6 +7,13 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'net.fabricmc.fabric-loom') {
+                useVersion(providers.gradleProperty('loom_version').get())
+            }
+        }
+    }
 }
 
 rootProject.name = 'kiaura'
