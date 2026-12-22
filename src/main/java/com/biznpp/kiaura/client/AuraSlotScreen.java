@@ -1,142 +1,204 @@
 package com.biznpp.kiaura.client;
 
+import com.biznpp.kiaura.AuraActionPayload;
 import com.biznpp.kiaura.AuraColors;
 import com.biznpp.kiaura.AuraData;
 import com.biznpp.kiaura.AuraTier;
-import net.minecraft.client.DeltaTracker;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
-/** HUD siêu gọn góc trên trái (dưới dòng FPS), không che tim máu, hotbar hay chat. */
-public final class AuraHudOverlay {
-    private AuraHudOverlay() {}
+import java.util.ArrayList;
+import java.util.List;
 
-    public static void render(GuiGraphicsExtractor g, DeltaTracker deltaTracker) {
+/**
+ * Menu [O] xem & trang bị 8 bậc Hào Quang (màu khóa cứng theo bậc) + bật/tắt rào chắn [B].
+ */
+public class AuraSlotScreen extends Screen {
+    private static final int PANEL_W = 360;
+    private static final int PANEL_H = 224;
+    private boolean hasAvailableTiers;
+
+    public AuraSlotScreen() {
+        super(Component.literal("Hào Quang Ki Aura (8 bậc)"));
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        rebuildWidgets();
+    }
+
+    @Override
+    protected void rebuildWidgets() {
+        clearWidgets();
+        int left = this.width / 2 - PANEL_W / 2;
+        int top = this.height / 2 - PANEL_H / 2;
+
+        // Cột trái: Tháo, bật/tắt rào chắn [B], Đóng
+        addRenderableWidget(Button.builder(Component.literal("Tháo Hào Quang"), b ->
+                ClientPlayNetworking.send(new AuraActionPayload(
+                        AuraActionPayload.ACTION_UNEQUIP, -1, currentColors())))
+                .bounds(left + 12, top + 128, 134, 18).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Đổi rào chắn [B]"), b ->
+                ClientPlayNetworking.send(new AuraActionPayload(
+                        AuraActionPayload.ACTION_TOGGLE_BARRIER, -1, currentColors())))
+                .bounds(left + 12, top + 150, 134, 18).build());
+
+        addRenderableWidget(Button.builder(Component.literal("Đóng"), b -> onClose())
+                .bounds(left + 12, top + 194, 134, 18).build());
+
+        // Cột phải: danh sách Aura đang có (hoặc đủ 8 bậc khi Creative)
+        List<AuraTier> available = collectAvailableTiers();
+        this.hasAvailableTiers = !available.isEmpty();
+        int rx = left + 165;
+        int ry = top + 38;
+        for (int i = 0; i < available.size() && i < 8; i++) {
+            AuraTier tier = available.get(i);
+            int bx = rx + (i % 2) * 92;
+            int by = ry + (i / 2) * 24;
+            addRenderableWidget(Button.builder(Component.literal(tier.displayNameVi), b ->
+                    ClientPlayNetworking.send(new AuraActionPayload(
+                            AuraActionPayload.ACTION_EQUIP, tier.ordinal(), AuraColors.forTier(tier.ordinal()))))
+                    .bounds(bx, by, 88, 20).build());
+        }
+    }
+
+    private AuraColors currentColors() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui) return;
+        if (mc.player != null) {
+            AuraData data = ClientAuraState.get(mc.player.getUUID());
+            if (data != null && data.equippedTier != null) {
+                return AuraColors.forTier(data.equippedTier.ordinal());
+            }
+        }
+        return AuraColors.forTier(0);
+    }
 
-        AuraData data = ClientAuraState.get(mc.player.getUUID());
-        if (data == null || data.equippedTier == null) return;
+    private List<AuraTier> collectAvailableTiers() {
+        List<AuraTier> list = new ArrayList<>();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return list;
 
-        AuraTier tier = data.equippedTier;
-        AuraColors colors = AuraColors.forTier(tier.ordinal());
-        Font font = mc.font;
-
-        int x = 6;
-        int y = 14;
-        int panelW = 126;
-        int panelH = 59;
-        boolean isCombo = data.chargingKi || data.comboWindowTicks > 0;
-
-        int rim = AuraColors.argb(colors.rimRgb, 215);
-        drawFramedBox(g, x, y, panelW, panelH, 0xA80B101B, rim);
-
-        // Hàng đầu: icon + tên bậc + bậc x/8 / COMBO
-        g.item(new ItemStack(tier.getAuraItem()), x + 1, y + 1);
-        g.text(font, tier.displayNameVi, x + 20, y + 1, AuraColors.argb(colors.coreRgb, 255), true);
-        g.text(font, "Bậc " + (tier.ordinal() + 1) + "/8", x + 20, y + 10, 0xFFCBD5E1, false);
-        if (data.comboWindowTicks > 0) {
-            int flash = (mc.player.tickCount % 6 < 3) ? colors.lightningRgb : colors.coreRgb;
-            String cb = "COMBO!";
-            g.text(font, cb, x + panelW - font.width(cb) - 2, y + 10, AuraColors.argb(flash, 255), true);
+        if (mc.player.isCreative()) {
+            for (AuraTier tier : AuraTier.values()) {
+                list.add(tier);
+            }
+            return list;
         }
 
-        // 3 thanh kỹ năng gọn (cao 9px)
-        float kiRatio = data.kiChargeRatio();
-        String kiTxt = data.chargingKi ? String.format("%.0f%%", kiRatio * 100.0f)
-                : (kiRatio > 0.02f ? String.format("%.0f%%", kiRatio * 100.0f) : "SẴN");
-        drawSkillBar(g, font, x + 1, y + 19, panelW - 2, "[F] Ki", kiRatio, 0, data.chargingKi,
-                kiTxt, colors.bodyRgb, colors.coreRgb);
+        for (AuraTier tier : AuraTier.values()) {
+            if (hasTierInInventory(mc, tier)) {
+                list.add(tier);
+            }
+        }
+        return list;
+    }
 
-        float gMaxCd = Math.max(1, tier.shockwaveCooldownTicks);
-        float gRatio = data.shockwaveHoldRatio();
-        float gFill = data.shockwaveCooldown > 0
-                ? 1.0f - data.shockwaveCooldown / gMaxCd
-                : (data.chargingShockwave ? gRatio : 1.0f);
-        String gTxt = data.shockwaveCooldown > 0
-                ? String.format("%.1fs", data.shockwaveCooldown / 20.0f)
-                : (data.chargingShockwave ? String.format("%.0f%%", gRatio * 100.0f) : "SẴN");
-        drawSkillBar(g, font, x + 1, y + 29, panelW - 2, "[G] Xung", gFill, data.shockwaveCooldown,
-                data.chargingShockwave, gTxt, colors.rimRgb, colors.lightningRgb);
+    private boolean hasTierInInventory(Minecraft mc, AuraTier tier) {
+        if (mc.player == null) return false;
+        var item = tier.getAuraItem();
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            if (mc.player.getInventory().getItem(i).is(item)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
-        float iMaxCd = Math.max(1, tier.lightSphereCooldownTicks);
-        float iRadRatio = data.lightSphereRadiusRatio();
-        float iFill = data.lightSphereCooldown > 0
-                ? 1.0f - data.lightSphereCooldown / iMaxCd
-                : (data.chargingLightSphere ? iRadRatio : 1.0f);
-        String iTxt = data.lightSphereCooldown > 0
-                ? String.format("%.1fs", data.lightSphereCooldown / 20.0f)
-                : (data.chargingLightSphere ? String.format("%.1fs", data.lightSphereHoldTicks / 20.0f) : "SẴN");
-        drawSkillBar(g, font, x + 1, y + 39, panelW - 2, "[I] Cầu", iFill, data.lightSphereCooldown,
-                data.chargingLightSphere, iTxt, colors.coreRgb, colors.lightningRgb);
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        int left = this.width / 2 - PANEL_W / 2;
+        int top = this.height / 2 - PANEL_H / 2;
 
-        // Đáy: trạng thái rào chắn [B] + phím mở [O]
-        String bTxt;
-        int bCol;
-        if (!tier.hasInherited(AuraTier.IRON)) {
-            bTxt = "[B] Sắt+";
-            bCol = 0xFF8896AA;
-        } else if (data.barrierEnabled) {
-            bTxt = String.format("[B] BẬT %.0fm", tier.barrierRadius);
-            bCol = AuraColors.argb(colors.coreRgb, 255);
+        Minecraft mc = Minecraft.getInstance();
+        AuraData data = mc.player != null ? ClientAuraState.get(mc.player.getUUID()) : null;
+        AuraTier equipped = data != null ? data.equippedTier : null;
+        AuraColors colors = AuraColors.forTier(equipped != null ? equipped.ordinal() : 0);
+
+        // Nền & viền theo màu khóa của bậc đang đeo
+        g.fill(left, top, left + PANEL_W, top + PANEL_H, 0xE60B111E);
+        int border = AuraColors.argb(colors.rimRgb, 235);
+        g.fill(left, top, left + PANEL_W, top + 2, border);
+        g.fill(left, top + PANEL_H - 2, left + PANEL_W, top + PANEL_H, border);
+        g.fill(left, top, left + 2, top + PANEL_H, border);
+        g.fill(left + PANEL_W - 2, top, left + PANEL_W, top + PANEL_H, border);
+
+        // Vách ngăn giữa 2 cột
+        g.fill(left + 156, top + 26, left + 157, top + PANEL_H - 12, 0x66475569);
+
+        // Tiêu đề
+        g.centeredText(this.font, this.title, this.width / 2, top + 9, AuraColors.argb(colors.coreRgb, 255));
+
+        // Cột trái: thông tin Hào Quang đang trang bị
+        g.text(this.font, "Đang trang bị:", left + 12, top + 26, 0xFFCBD5E1, false);
+        if (equipped != null) {
+            g.item(new ItemStack(equipped.getAuraItem()), left + 12, top + 38);
+            g.text(this.font, equipped.displayNameVi, left + 32, top + 39, AuraColors.argb(colors.bodyRgb, 255), true);
+            g.text(this.font, "Bậc " + (equipped.ordinal() + 1) + "/8", left + 32, top + 49, 0xFF94A3B8, false);
+
+            // Xem trước 4 lớp màu khóa cứng của bậc
+            int swX = left + 112;
+            int swY = top + 36;
+            g.fill(swX - 2, swY - 2, swX + 34, swY + 34, AuraColors.argb(colors.rimRgb, 255));
+            g.fill(swX + 2, swY + 2, swX + 30, swY + 30, AuraColors.argb(colors.bodyRgb, 255));
+            g.fill(swX + 7, swY + 7, swX + 25, swY + 25, AuraColors.argb(colors.coreRgb, 255));
+            g.fill(swX + 14, swY + 2, swX + 18, swY + 30, AuraColors.argb(colors.lightningRgb, 220));
+
+            g.text(this.font, String.format("Máu +%.0f | Công +%.1f", equipped.bonusHealth, equipped.bonusAttack),
+                    left + 12, top + 74, 0xFF94E2D5, false);
+            g.text(this.font, String.format("Tốc chạy +%.0f%%", equipped.bonusSpeed * 100.0),
+                    left + 12, top + 86, 0xFF94E2D5, false);
+            g.text(this.font, String.format("Cầu [I]: ST %.0f | BK %.0fm",
+                    equipped.lightSphereMaxDamage, equipped.lightSphereMaxRadius),
+                    left + 12, top + 98, 0xFFFFD580, false);
+
+            String bStatus;
+            int bCol;
+            if (!equipped.hasInherited(AuraTier.IRON)) {
+                bStatus = "[B] Mở từ bậc Sắt+";
+                bCol = 0xFF8896AA;
+            } else if (data.barrierEnabled) {
+                bStatus = String.format("[B] BẬT (%.1fm)", equipped.barrierRadius);
+                bCol = AuraColors.argb(colors.coreRgb, 255);
+            } else {
+                bStatus = "[B] Đang TẮT";
+                bCol = 0xFFB0B8C8;
+            }
+            g.text(this.font, bStatus, left + 12, top + 112, bCol, true);
         } else {
-            bTxt = "[B] TẮT";
-            bCol = 0xFFB0B8C8;
+            g.text(this.font, "Chưa trang bị", left + 12, top + 44, 0xFF94A3B8, false);
+            g.text(this.font, "Chọn 1 bậc bên phải", left + 12, top + 58, 0xFF64748B, false);
         }
-        g.text(font, bTxt, x + 2, y + 50, bCol, true);
-        String oHint = "[O] Xem";
-        g.text(font, oHint, x + panelW - font.width(oHint) - 2, y + 50, 0xFFAABBD0, false);
 
-        // Bảng ST / BK gọn nổi ngay dưới HUD khi giữ tụ [I]
-        if (data.chargingLightSphere) {
-            int popY = y + panelH + 6;
-            int popH = 22;
-            float dmgRatio = data.lightSphereDamageRatio();
-            boolean dmgMaxed = dmgRatio >= 1.0f;
-            int popBorder = dmgMaxed && (mc.player.tickCount % 6 < 3)
-                    ? 0xFFFFE57F
-                    : AuraColors.argb(colors.lightningRgb, 235);
-            drawFramedBox(g, x, popY, panelW, popH, 0xC40B101B, popBorder);
+        // Hướng dẫn phím tắt gọn dưới nút rào chắn
+        g.text(this.font, "[F] Ki | [G] Xung | [I] Cầu", left + 12, top + 176, 0xFF94A3B8, false);
 
-            double curDmg = tier.computeLightSphereDamage(data.lightSphereHoldTicks, isCombo);
-            double curRad = tier.computeLightSphereRadius(data.lightSphereHoldTicks, isCombo);
-            String dStr = String.format("ST %.0f", curDmg) + (dmgMaxed ? " MAX" : "");
-            String rStr = String.format("BK %.0fm", curRad);
-            g.text(font, dStr, x + 2, popY + 1, dmgMaxed ? 0xFFFFE57F : 0xFFFFB86B, true);
-            g.text(font, rStr, x + panelW - font.width(rStr) - 2, popY + 1, 0xFF9EE8FF, true);
+        // Cột phải: danh sách chọn bậc & ghi chú
+        int rx = left + 165;
+        g.text(this.font, mc.player != null && mc.player.isCreative()
+                ? "Chọn bậc (Creative):" : "Hào Quang trong túi:", rx, top + 26, 0xFFCBD5E1, false);
 
-            drawMiniBar(g, x + 2, popY + 11, panelW - 4, 4, dmgRatio, dmgMaxed ? 0xFFFFE57F : 0xFFFFA726);
-            drawMiniBar(g, x + 2, popY + 17, panelW - 4, 4, iRadRatio, AuraColors.argb(colors.coreRgb, 255));
+        if (!this.hasAvailableTiers) {
+            g.text(this.font, "Chưa có vật phẩm Aura", rx, top + 46, 0xFF94A3B8, false);
+            g.text(this.font, "trong túi đồ.", rx, top + 58, 0xFF64748B, false);
         }
+
+        g.text(this.font, "Màu sắc khóa mặc định", rx, top + 148, 0xFF94A3B8, false);
+        g.text(this.font, "theo từng bậc Hào Quang.", rx, top + 160, 0xFF64748B, false);
+        g.text(this.font, "[B] Bật/tắt rào chắn nhanh", rx, top + 182, 0xFF94E2D5, false);
+        g.text(this.font, "Giữ [F] rồi [G]/[I]: COMBO", rx, top + 195, 0xFFFFD580, false);
+
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
     }
 
-    private static void drawFramedBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int bgColor, int borderColor) {
-        g.fill(x - 2, y - 2, x + w + 2, y + h + 2, bgColor);
-        g.fill(x - 2, y - 2, x + w + 2, y - 1, borderColor);
-        g.fill(x - 2, y + h + 1, x + w + 2, y + h + 2, borderColor);
-        g.fill(x - 2, y - 2, x - 1, y + h + 2, borderColor);
-        g.fill(x + w + 1, y - 2, x + w + 2, y + h + 2, borderColor);
-    }
-
-    private static void drawMiniBar(GuiGraphicsExtractor g, int x, int y, int w, int h, float ratio, int color) {
-        g.fill(x, y, x + w, y + h, 0x9918202E);
-        int fillW = (int) (w * Math.max(0.0f, Math.min(1.0f, ratio)));
-        if (fillW > 0) g.fill(x, y, x + fillW, y + h, color);
-    }
-
-    private static void drawSkillBar(GuiGraphicsExtractor g, Font font, int x, int y, int width,
-                                     String label, float fillRatio, int cooldownTicks,
-                                     boolean active, String status, int colorRgb, int hiRgb) {
-        int barH = 9;
-        g.fill(x, y, x + width, y + barH, 0x9918202E);
-        float clamped = Math.max(0.0f, Math.min(1.0f, fillRatio));
-        int fillW = (int) (width * clamped);
-        int fillColor = cooldownTicks > 0 ? 0xAA4A5568 : AuraColors.argb(active ? hiRgb : colorRgb, 225);
-        g.fill(x, y, x + fillW, y + barH, fillColor);
-        g.text(font, label, x + 2, y + 1, 0xFFFFFFFF, true);
-        g.text(font, status, x + width - font.width(status) - 2, y + 1,
-                cooldownTicks > 0 ? 0xFFD0D8E4 : 0xFFFFFFE0, true);
+    @Override
+    public boolean isPauseScreen() {
+        return false;
     }
 }
