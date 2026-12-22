@@ -24,12 +24,14 @@ public class KiAuraClient implements ClientModInitializer {
     private static KeyMapping keyChargeKi;
     private static KeyMapping keyShockwave;
     private static KeyMapping keyLightSphere;
+    private static KeyMapping keyToggleBarrier;
 
     private static boolean prevKi = false;
     private static boolean prevShock = false;
     private static boolean prevSphere = false;
     private static float clientShockCharge = 0.0f;
     private static float clientSphereCharge = 0.0f;
+    private static boolean wasInWorld = false;
 
     @Override
     public void onInitializeClient() {
@@ -43,6 +45,8 @@ public class KiAuraClient implements ClientModInitializer {
                 "key.kiaura.shockwave", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, keyCategory));
         keyLightSphere = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.kiaura.light_sphere", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, keyCategory));
+        keyToggleBarrier = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.kiaura.toggle_barrier", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, keyCategory));
 
         // S2C receivers
         ClientPlayNetworking.registerGlobalReceiver(AuraSyncPayload.TYPE, (pkt, ctx) ->
@@ -55,14 +59,22 @@ public class KiAuraClient implements ClientModInitializer {
         // HUD overlay (Fabric 26.1.2)
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, KiAuraMod.id("aura_hud"), AuraHudOverlay::render);
 
-        // 3D world rendering (Fabric 26.1.2 - các bước sau sẽ chỉnh chữ ký hàm render của 2 class này cho khớp)
+        // 3D world rendering (Fabric 26.1.2)
         LevelRenderEvents.COLLECT_SUBMITS.register(AuraRenderLayer::renderWorldAuras);
         LevelRenderEvents.COLLECT_SUBMITS.register(ShockwaveRenderer::render);
 
         // Tick polling
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (mc.player == null || mc.level == null) {
+                if (wasInWorld) {
+                    ClientAuraState.clear();
+                    resetHeldState();
+                    wasInWorld = false;
+                }
+                return;
+            }
+            wasInWorld = true;
             ClientAuraState.tick();
-            if (mc.player == null) return;
 
             while (keyOpenMenu.consumeClick()) {
                 if (mc.screen instanceof AuraSlotScreen) {
@@ -72,9 +84,19 @@ public class KiAuraClient implements ClientModInitializer {
                 }
             }
 
-            if (mc.screen != null) return;
+            if (mc.screen != null) {
+                // Tránh kẹt trạng thái gồng nếu mở menu hoặc chat giữa chừng
+                releaseAllIfHeld();
+                return;
+            }
 
-            // [F] Van Ki hold/release
+            // [B] Bật/tắt rào chắn đẩy quái (từ bậc Sắt trở lên)
+            while (keyToggleBarrier.consumeClick()) {
+                ClientPlayNetworking.send(new AuraActionPayload(
+                        AuraActionPayload.ACTION_TOGGLE_BARRIER, -1, AuraColors.defaultColors()));
+            }
+
+            // [F] Vận Ki giữ/thả
             boolean kiDown = keyChargeKi.isDown();
             if (kiDown != prevKi) {
                 prevKi = kiDown;
@@ -83,31 +105,57 @@ public class KiAuraClient implements ClientModInitializer {
                         -1, AuraColors.defaultColors()));
             }
 
-            // [G] Shockwave hold/release
+            // [G] Sóng xung kích giữ/thả
             boolean shockDown = keyShockwave.isDown();
             if (shockDown && !prevShock) {
                 clientShockCharge = 0.0f;
                 ClientPlayNetworking.send(new ShockwavePayload(false, 0.0f));
             } else if (shockDown) {
-                clientShockCharge = Math.min(1.0f, clientShockCharge + 0.035f);
+                clientShockCharge = Math.min(1.0f, clientShockCharge + 1.0f / 60.0f);
             } else if (prevShock) {
                 ClientPlayNetworking.send(new ShockwavePayload(true, clientShockCharge));
                 clientShockCharge = 0.0f;
             }
             prevShock = shockDown;
 
-            // [I] Light Convergence Sphere hold/release
+            // [I] Quả cầu Mặt Trời mini giữ/thả
             boolean sphereDown = keyLightSphere.isDown();
             if (sphereDown && !prevSphere) {
                 clientSphereCharge = 0.0f;
                 ClientPlayNetworking.send(new LightSpherePayload(false, 0.0f));
             } else if (sphereDown) {
-                clientSphereCharge = Math.min(1.0f, clientSphereCharge + 0.025f);
+                clientSphereCharge = Math.min(1.0f, clientSphereCharge + 1.0f / 360.0f);
             } else if (prevSphere) {
                 ClientPlayNetworking.send(new LightSpherePayload(true, clientSphereCharge));
                 clientSphereCharge = 0.0f;
             }
             prevSphere = sphereDown;
         });
+    }
+
+    private static void releaseAllIfHeld() {
+        if (prevKi) {
+            prevKi = false;
+            ClientPlayNetworking.send(new AuraActionPayload(
+                    AuraActionPayload.ACTION_KI_STOP, -1, AuraColors.defaultColors()));
+        }
+        if (prevShock) {
+            prevShock = false;
+            ClientPlayNetworking.send(new ShockwavePayload(true, clientShockCharge));
+            clientShockCharge = 0.0f;
+        }
+        if (prevSphere) {
+            prevSphere = false;
+            ClientPlayNetworking.send(new LightSpherePayload(true, clientSphereCharge));
+            clientSphereCharge = 0.0f;
+        }
+    }
+
+    private static void resetHeldState() {
+        prevKi = false;
+        prevShock = false;
+        prevSphere = false;
+        clientShockCharge = 0.0f;
+        clientSphereCharge = 0.0f;
     }
 }
