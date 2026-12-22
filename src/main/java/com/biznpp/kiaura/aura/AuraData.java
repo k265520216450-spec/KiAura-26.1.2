@@ -19,10 +19,11 @@ public record AuraData(
     boolean shockwaveCharging,
     int shockwaveHoldTicks,
     boolean lightSphereCharging,
-    int lightSphereTicks
+    int lightSphereTicks,
+    boolean manaUnlocked
 ) {
     public static final AuraData EMPTY = new AuraData(
-        "", 0, 0, false, 0, 0, false, AuraColors.DEFAULT, false, 0, false, 0
+        "", 0, 0, false, 0, 0, false, AuraColors.DEFAULT, false, 0, false, 0, false
     );
 
     public AuraData {
@@ -34,6 +35,7 @@ public record AuraData(
         if (shockwaveHoldTicks < 0) shockwaveHoldTicks = 0;
         if (lightSphereTicks < 0) lightSphereTicks = 0;
         colors = colors == null ? AuraColors.DEFAULT : colors.sanitized();
+        if (chargeTicks <= 0) manaUnlocked = false;
     }
 
     public static final Codec<AuraData> CODEC = RecordCodecBuilder.create(instance ->
@@ -49,7 +51,8 @@ public record AuraData(
             Codec.BOOL.optionalFieldOf("swCharging", false).forGetter(AuraData::shockwaveCharging),
             Codec.INT.optionalFieldOf("swHold", 0).forGetter(AuraData::shockwaveHoldTicks),
             Codec.BOOL.optionalFieldOf("lsCharging", false).forGetter(AuraData::lightSphereCharging),
-            Codec.INT.optionalFieldOf("lsTicks", 0).forGetter(AuraData::lightSphereTicks)
+            Codec.INT.optionalFieldOf("lsTicks", 0).forGetter(AuraData::lightSphereTicks),
+            Codec.BOOL.optionalFieldOf("manaUnlocked", false).forGetter(AuraData::manaUnlocked)
         ).apply(instance, AuraData::new)
     );
 
@@ -67,6 +70,7 @@ public record AuraData(
             buf.writeVarInt(d.shockwaveHoldTicks());
             buf.writeBoolean(d.lightSphereCharging());
             buf.writeVarInt(d.lightSphereTicks());
+            buf.writeBoolean(d.manaUnlocked());
         },
         buf -> new AuraData(
             buf.readUtf(),
@@ -80,7 +84,8 @@ public record AuraData(
             buf.readBoolean(),
             buf.readVarInt(),
             buf.readBoolean(),
-            buf.readVarInt()
+            buf.readVarInt(),
+            buf.readBoolean()
         )
     );
 
@@ -101,9 +106,14 @@ public record AuraData(
         return chargeTicks / 10;
     }
 
+    /** Ty le thanh Mana [F] tu 0.0 -> 1.0 */
     public float chargeRatio(AuraTier tier) {
         if (tier == null || tier.maxChargeTicks <= 0 || chargeTicks <= 0) return 0.0f;
         return Math.min(1.0f, (float) chargeTicks / (float) tier.maxChargeTicks);
+    }
+
+    public int manaPercent(AuraTier tier) {
+        return Math.round(chargeRatio(tier) * 100.0f);
     }
 
     public float shockwaveHoldRatio() {
@@ -112,8 +122,7 @@ public record AuraData(
     }
 
     public float lightSphereRatio() {
-        // Quả cầu hội tụ vô hạn: mốc 100 tick (5s) được tính làm mốc chuẩn 100% trên thanh HUD
-        return Math.min(1.0f, (float) lightSphereTicks / 100.0f);
+        return Math.min(1.0f, (float) lightSphereTicks / (float) AuraTier.LIGHT_SPHERE_MAX_HOLD_TICKS);
     }
 
     public AuraColors resolvedColors(AuraTier tier) {
@@ -133,7 +142,8 @@ public record AuraData(
             false,
             0,
             false,
-            0
+            0,
+            false
         );
     }
 
@@ -143,7 +153,7 @@ public record AuraData(
             tierId, cooldownTicks - 1, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
@@ -152,7 +162,7 @@ public record AuraData(
             activeTier.itemName, activeTier.cooldownTicks, activeTier.cooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             barrierEnabled, colors, false, 0,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
@@ -162,17 +172,30 @@ public record AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             isCharging, chargeTicks, chargeDecayTicks,
             barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
     public AuraData withChargeState(int newChargeTicks, int newDecayTicks) {
-        if (chargeTicks == newChargeTicks && chargeDecayTicks == newDecayTicks) return this;
+        boolean unlocked = newChargeTicks > 0 && manaUnlocked;
+        if (chargeTicks == newChargeTicks && chargeDecayTicks == newDecayTicks && manaUnlocked == unlocked) return this;
         return new AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, newChargeTicks, newDecayTicks,
             barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, unlocked
+        );
+    }
+
+    public AuraData withManaState(int newChargeTicks, boolean unlocked) {
+        int clamped = Math.max(0, newChargeTicks);
+        boolean nextUnlocked = clamped > 0 && unlocked;
+        if (chargeTicks == clamped && manaUnlocked == nextUnlocked && chargeDecayTicks == 0) return this;
+        return new AuraData(
+            tierId, cooldownTicks, maxCooldownTicks,
+            charging, clamped, 0,
+            barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
+            lightSphereCharging, lightSphereTicks, nextUnlocked
         );
     }
 
@@ -182,7 +205,7 @@ public record AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             enabled, colors, shockwaveCharging, shockwaveHoldTicks,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
@@ -193,7 +216,7 @@ public record AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             barrierEnabled, sanitized, shockwaveCharging, shockwaveHoldTicks,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
@@ -204,7 +227,7 @@ public record AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             barrierEnabled, colors, holding, clamped,
-            lightSphereCharging, lightSphereTicks
+            lightSphereCharging, lightSphereTicks, manaUnlocked
         );
     }
 
@@ -215,7 +238,7 @@ public record AuraData(
             tierId, cooldownTicks, maxCooldownTicks,
             charging, chargeTicks, chargeDecayTicks,
             barrierEnabled, colors, shockwaveCharging, shockwaveHoldTicks,
-            holding, clamped
+            holding, clamped, manaUnlocked
         );
     }
 }
