@@ -54,7 +54,7 @@ public class AuraItem extends Item {
                 SoundEvents.BEACON_ACTIVATE,
                 SoundSource.PLAYERS,
                 0.85f,
-                0.85f + this.tier.ordinal() * 0.18f
+                0.85f + this.tier.rank() * 0.18f
             );
 
             serverPlayer.sendOverlayMessage(
@@ -66,7 +66,7 @@ public class AuraItem extends Item {
 
     @Override
     public boolean isFoil(ItemStack stack) {
-        return tier.ordinal() >= AuraTier.GOLD.ordinal();
+        return tier.rank() >= AuraTier.GOLD.rank();
     }
 
     @Override

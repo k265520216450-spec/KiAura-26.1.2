@@ -1,7 +1,7 @@
 package com.biznpp.kiaura.mixin;
 
-import com.biznpp.kiaura.AuraItem;
-import com.biznpp.kiaura.StackedRecipeHelper;
+import com.biznpp.kiaura.item.AuraItem;
+import com.biznpp.kiaura.recipe.StackedRecipeHelper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.ResultSlot;

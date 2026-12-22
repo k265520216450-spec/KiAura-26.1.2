@@ -60,7 +60,7 @@ public final class AuraClientState {
         int sparkColor,
         boolean bigBlast
     ) {
-        int tierOrd = tier != null ? tier.ordinal() : 0;
+        int tierOrd = tier != null ? tier.rank() : 0;
         long duration;
         if (bigBlast) {
             if (maxRadius >= 55.0f) {

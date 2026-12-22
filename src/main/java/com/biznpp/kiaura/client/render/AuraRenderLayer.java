@@ -170,14 +170,14 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
         int outerTint = isDefaultPalette
             ? AuraTier.lerpColor(tier.outerColor, tier.deepColor, 0.35f)
             : resolved.edgeColor();
-        int ribbons = 5 + tier.ordinal();
+        int ribbons = 5 + tier.rank();
         poseStack.pushPose();
         poseStack.mulPose(Axis.YP.rotationDegrees(time * 22.0f));
         for (int i = 0; i < ribbons; i++) {
             float angleDeg = (360.0f / ribbons) * i;
             float wave = 0.08f * (float) Math.sin(time * 5.0f + i * 1.6f);
-            float h = 1.65f + tier.ordinal() * 0.14f + 0.18f * (float) Math.sin(time * 6.2f + i * 2.3f);
-            float w = 0.21f + tier.ordinal() * 0.025f;
+            float h = 1.65f + tier.rank() * 0.14f + 0.18f * (float) Math.sin(time * 6.2f + i * 2.3f);
+            float w = 0.21f + tier.rank() * 0.025f;
             int col = (i % 2 == 0) ? resolved.bodyColor() : outerTint;
 
             poseStack.pushPose();
@@ -203,20 +203,20 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
         boolean burstHold
     ) {
         float pulse = 1.0f + (0.05f + flareFactor * 0.10f) * (float) Math.sin(time * 2.8f);
-        float radius = (0.62f + tier.ordinal() * 0.08f + flareFactor * (0.62f + tier.ordinal() * 0.16f)) * pulse;
+        float radius = (0.62f + tier.rank() * 0.08f + flareFactor * (0.62f + tier.rank() * 0.16f)) * pulse;
         int outerTint = isDefaultPalette
             ? AuraTier.lerpColor(tier.outerColor, tier.deepColor, 0.38f + flareFactor * 0.45f)
             : resolved.edgeColor();
 
         poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(time * (24.0f + tier.ordinal() * 10.0f + flareFactor * 36.0f)));
+        poseStack.mulPose(Axis.YP.rotationDegrees(time * (24.0f + tier.rank() * 10.0f + flareFactor * 36.0f)));
         nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(GROUND_RING_TEX),
             (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius, -0.02f, outerTint, (0.34f + flareFactor * 0.24f) * alphaScale));
         poseStack.popPose();
 
         if (flareFactor > 0.18f || burstHold) {
             poseStack.pushPose();
-            poseStack.mulPose(Axis.YP.rotationDegrees(-time * (44.0f + tier.ordinal() * 14.0f)));
+            poseStack.mulPose(Axis.YP.rotationDegrees(-time * (44.0f + tier.rank() * 14.0f)));
             nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(GROUND_RING_TEX),
                 (pose, vc) -> drawFlatDisc(vc, pose.pose(), radius * 1.28f, 0.02f, resolved.bodyColor(), (0.28f + flareFactor * 0.26f) * alphaScale));
             poseStack.popPose();
@@ -254,10 +254,10 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
             float layerFrac = (float) layer / Math.max(1, flameLayers - 1);
             int color = (layer == 0) ? resolved.coreColor()
                 : (layer == flameLayers - 1 ? outerEerieColor : resolved.bodyColor());
-            float ringRad = (0.36f + layerFrac * (0.28f + tier.ordinal() * 0.10f)) * radScale;
+            float ringRad = (0.36f + layerFrac * (0.28f + tier.rank() * 0.10f)) * radScale;
             float height = tier.flameHeight * (0.78f + 0.22f * layerFrac) * heightScale;
             float alpha = (0.48f - layerFrac * 0.12f) * (0.55f + flareFactor * 0.55f);
-            int ribbons = 6 + layer * 2 + tier.ordinal() + (anyCharging ? 2 : 0);
+            int ribbons = 6 + layer * 2 + tier.rank() + (anyCharging ? 2 : 0);
 
             poseStack.pushPose();
             float spinDir = (layer % 2 == 0) ? 1.0f : -1.0f;
@@ -267,7 +267,7 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
                 float angleDeg = (360.0f / ribbons) * i;
                 float wave = 0.15f * (float) Math.sin(time * 6.0f + i * 1.37f + layer * 2.1f);
                 float h = height * (0.84f + 0.26f * (float) Math.sin(time * 7.2f + i * 2.1f));
-                float w = (0.28f + 0.09f * layerFrac + tier.ordinal() * 0.04f) * widthScale;
+                float w = (0.28f + 0.09f * layerFrac + tier.rank() * 0.04f) * widthScale;
 
                 poseStack.pushPose();
                 poseStack.mulPose(Axis.YP.rotationDegrees(angleDeg));
@@ -298,13 +298,13 @@ public class AuraRenderLayer<S extends AvatarRenderState, M extends PlayerModel>
 
         float arcAlpha = anyCharging ? (0.72f * alphaScale) : (0.42f * alphaScale);
         nodeCollector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(FLAME_TEX), (pose, vc) -> {
-            Random rng = new Random((tickCount / 2L) * 31337L + tier.ordinal() * 997L);
+            Random rng = new Random((tickCount / 2L) * 31337L + tier.rank() * 997L);
             Matrix4f mat = pose.pose();
 
             for (int a = 0; a < arcs; a++) {
                 float baseAngle = rng.nextFloat() * (float) (Math.PI * 2.0);
                 float r = anyCharging
-                    ? (0.48f + rng.nextFloat() * (0.42f + tier.ordinal() * 0.14f + flareFactor * 0.55f))
+                    ? (0.48f + rng.nextFloat() * (0.42f + tier.rank() * 0.14f + flareFactor * 0.55f))
                     : (0.38f + rng.nextFloat() * 0.18f);
                 float px = (float) Math.cos(baseAngle) * r;
                 float pz = (float) Math.sin(baseAngle) * r;

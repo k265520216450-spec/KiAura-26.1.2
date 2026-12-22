@@ -18,9 +18,13 @@ import java.util.Map;
 public final class ModItems {
     public static final Map<AuraTier, AuraItem> AURA_ITEMS = new EnumMap<>(AuraTier.class);
 
+    public static final AuraItem DIRT_AURA = registerAura(AuraTier.DIRT);
+    public static final AuraItem STONE_AURA = registerAura(AuraTier.STONE);
+    public static final AuraItem COPPER_AURA = registerAura(AuraTier.COPPER);
     public static final AuraItem IRON_AURA = registerAura(AuraTier.IRON);
     public static final AuraItem GOLD_AURA = registerAura(AuraTier.GOLD);
     public static final AuraItem DIAMOND_AURA = registerAura(AuraTier.DIAMOND);
+    public static final AuraItem EMERALD_AURA = registerAura(AuraTier.EMERALD);
     public static final AuraItem NETHERITE_AURA = registerAura(AuraTier.NETHERITE);
 
     public static final CreativeModeTab KIAURA_TAB = Registry.register(
@@ -30,9 +34,13 @@ public final class ModItems {
             .title(Component.translatable("itemGroup.kiaura.tab"))
             .icon(() -> new ItemStack(NETHERITE_AURA))
             .displayItems((params, output) -> {
+                output.accept(DIRT_AURA);
+                output.accept(STONE_AURA);
+                output.accept(COPPER_AURA);
                 output.accept(IRON_AURA);
                 output.accept(GOLD_AURA);
                 output.accept(DIAMOND_AURA);
+                output.accept(EMERALD_AURA);
                 output.accept(NETHERITE_AURA);
             })
             .build()

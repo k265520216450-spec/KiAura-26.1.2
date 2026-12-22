@@ -42,9 +42,13 @@ public final class AuraHudOverlay {
         graphics.item(ModItems.stackForTier(tier), x + 6, y + 18);
 
         String title = switch (tier) {
+            case DIRT -> "DIRT";
+            case STONE -> "STONE";
+            case COPPER -> "COPPER";
             case IRON -> "IRON";
             case GOLD -> "GOLD";
             case DIAMOND -> "DIAMOND";
+            case EMERALD -> "EMERALD";
             case NETHERITE -> "NETHERITE";
         };
         graphics.text(mc.font, title, x + 28, y + 5, 0xFFFFFFFF, false);

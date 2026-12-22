@@ -46,7 +46,7 @@ public final class ShockwaveRenderer {
             float t = wave.progress(now);
             float radius = Math.max(0.5f, wave.currentRadius(now));
             float fade = (1.0f - t) * (1.0f - t);
-            int tierOrd = wave.tier() != null ? wave.tier().ordinal() : 0;
+            int tierOrd = wave.tier() != null ? wave.tier().rank() : 0;
             boolean bigBlast = wave.bigBlast();
             boolean giantSolar = wave.maxRadius() >= 22.0f;
             boolean colossal = wave.maxRadius() >= 55.0f;
@@ -81,7 +81,7 @@ public final class ShockwaveRenderer {
                 }
             });
 
-            if (bigBlast && (tierOrd >= AuraTier.DIAMOND.ordinal() || giantSolar) && t < 0.75f) {
+            if (bigBlast && (tierOrd >= AuraTier.DIAMOND.rank() || giantSolar) && t < 0.75f) {
                 float pillarAlpha = (1.0f - t / 0.75f) * (colossal ? 0.82f : (giantSolar ? 0.72f : 0.58f));
                 float pillarW = (1.4f + tierOrd * 0.7f + (colossal ? 5.2f : (giantSolar ? 2.2f : 0.0f))) * (1.0f - t * 0.40f);
                 float pillarH = 34.0f + tierOrd * 20.0f + (colossal ? 75.0f : (giantSolar ? 36.0f : 0.0f));
