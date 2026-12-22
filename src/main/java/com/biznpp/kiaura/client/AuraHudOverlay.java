@@ -5,7 +5,7 @@ import com.biznpp.kiaura.AuraData;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 public final class AuraHudOverlay {
     private AuraHudOverlay() {}
 
-    public static void render(GuiGraphics g, DeltaTracker deltaTracker) {
+    public static void render(GuiGraphicsExtractor g, DeltaTracker deltaTracker) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
 
@@ -37,14 +37,14 @@ public final class AuraHudOverlay {
         g.fill(x - 3, y + panelH + 2, x + panelW + 3, y + panelH + 3, rim);
 
         // Item icon + tier name + [O] hint
-        g.renderItem(new ItemStack(data.equippedTier.getAuraItem()), x, y);
-        g.drawString(font, data.equippedTier.displayNameVi, x + 20, y + 1, AuraColors.argb(data.colors.coreRgb, 255), true);
-        g.drawString(font, Component.translatable("hud.kiaura.menu_hint"), x + 20, y + 10, 0xFFAABBD0, false);
+        g.item(new ItemStack(data.equippedTier.getAuraItem()), x, y);
+        g.text(font, data.equippedTier.displayNameVi, x + 20, y + 1, AuraColors.argb(data.colors.coreRgb, 255), true);
+        g.text(font, Component.translatable("hud.kiaura.menu_hint"), x + 20, y + 10, 0xFFAABBD0, false);
 
         // Combo badge
         if (data.comboWindowTicks > 0) {
             int flash = (mc.player.tickCount % 6 < 3) ? data.colors.lightningRgb : data.colors.coreRgb;
-            g.drawString(font, Component.translatable("hud.kiaura.combo"), x + 84, y + 1, AuraColors.argb(flash, 255), true);
+            g.text(font, Component.translatable("hud.kiaura.combo"), x + 84, y + 1, AuraColors.argb(flash, 255), true);
         }
 
         // Skill bars: [F] Van Ki, [G] Shockwave, [I] Hoi tu anh sang
@@ -62,7 +62,7 @@ public final class AuraHudOverlay {
                 iFill, data.lightSphereCooldown, data.chargingLightSphere, data.colors.coreRgb, data.colors.lightningRgb);
     }
 
-    private static void drawSkillBar(GuiGraphics g, Font font, int x, int y, int width,
+    private static void drawSkillBar(GuiGraphicsExtractor g, Font font, int x, int y, int width,
                                      String label, float fillRatio, int cooldownTicks,
                                      boolean active, int colorRgb, int hiRgb) {
         int barW = width;
@@ -82,8 +82,8 @@ public final class AuraHudOverlay {
         } else {
             status = Component.translatable("hud.kiaura.ready").getString();
         }
-        g.drawString(font, label, x + 3, y + 2, 0xFFFFFFFF, true);
+        g.text(font, label, x + 3, y + 2, 0xFFFFFFFF, true);
         int sw = font.width(status);
-        g.drawString(font, status, x + barW - sw - 3, y + 2, cooldownTicks > 0 ? 0xFFD0D8E4 : 0xFFFFFFE0, true);
+        g.text(font, status, x + barW - sw - 3, y + 2, cooldownTicks > 0 ? 0xFFD0D8E4 : 0xFFFFFFE0, true);
     }
 }
