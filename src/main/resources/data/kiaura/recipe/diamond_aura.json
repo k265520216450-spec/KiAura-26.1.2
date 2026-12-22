@@ -2,12 +2,12 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "pattern": [
-    "BGB",
-    " B "
+    " A ",
+    "ABA"
   ],
   "key": {
-    "B": "minecraft:diamond_block",
-    "G": "minecraft:diamond"
+    "A": "minecraft:diamond",
+    "B": "minecraft:diamond_block"
   },
   "result": {
     "id": "kiaura:diamond_aura",

@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " A ",
+    "ABA"
+  ],
+  "key": {
+    "A": "minecraft:dirt",
+    "B": "minecraft:dirt"
+  },
+  "result": {
+    "id": "kiaura:dirt_aura",
+    "count": 1
+  }
+}

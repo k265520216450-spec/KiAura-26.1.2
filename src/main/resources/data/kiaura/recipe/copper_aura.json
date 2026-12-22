@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " A ",
+    "ABA"
+  ],
+  "key": {
+    "A": "minecraft:copper_ingot",
+    "B": "minecraft:copper_block"
+  },
+  "result": {
+    "id": "kiaura:copper_aura",
+    "count": 1
+  }
+}

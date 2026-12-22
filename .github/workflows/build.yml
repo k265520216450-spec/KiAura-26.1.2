@@ -1,4 +1,4 @@
-name: Build Ki Aura Mod (.jar)
+name: Build KiAura Fabric Mod (MC 26.1.2)
 
 on:
   push:
@@ -10,17 +10,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Validate gradle.properties versions
-        run: |
-          if grep -q "REPLACE_WITH_LATEST" gradle.properties; then
-            echo "::error::Ban chua thay loom_version va fabric_api_version trong gradle.properties! Hay lay ban moi nhat cho Minecraft 26.1.2 tai https://fabricmc.net/develop/ va Modrinth."
-            exit 1
-          fi
 
       - name: Set up JDK 25
         uses: actions/setup-java@v4
@@ -28,106 +20,24 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
 
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 'current'
+          gradle-version: '9.0.0'
 
-      - name: Build Mod JAR
-        id: build
-        continue-on-error: true
-        run: gradle build --no-daemon
+      - name: Build with Gradle
+        run: gradle build --stacktrace --info
 
-      - name: Inspect remaining API signatures
-        if: always()
+      - name: Inspect MC 26.1.2 signatures (on failure)
+        if: failure()
         run: |
-          MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-merged-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
-          [ -n "$MC_JAR" ] || MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-client.jar" 2>/dev/null | head -n 1 || true)
-          CREATIVE_JAR=$(find ~/.gradle/caches -type f -name "fabric-creative-tab-api-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
-          KEY_JAR=$(find ~/.gradle/caches -type f -name "fabric-key-mapping-api-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
-          RENDER_JAR=$(find ~/.gradle/caches -type f -name "fabric-rendering-v1-*.jar" ! -name "*-sources.jar" 2>/dev/null | head -n 1 || true)
+          echo "Checking cached Minecraft / Fabric API jars for exact method signatures..."
+          find ~/.gradle/caches -name "*minecraft*26.1.2*.jar" -o -name "*fabric-api*26.1.2*.jar" | head -n 20
+          echo "Use: javap -cp <jar> net.minecraft.client.renderer.GameRenderer"
 
-          echo "=== MC: ENTITY & LEVEL ==="
-          javap -cp "$MC_JAR" net.minecraft.world.entity.EntityReference 2>&1 || true
-          javap -cp "$MC_JAR" net.minecraft.world.level.Level 2>&1 | grep -i "random" || true
-
-          echo "=== MC: RENDERTYPES & SUBMIT ==="
-          javap -cp "$MC_JAR" net.minecraft.client.renderer.rendertype.RenderTypes 2>&1 | grep -iE "(class|static|translucent|emissive|entity|beam|energy|lightning)" || true
-          javap -cp "$MC_JAR" net.minecraft.client.renderer.SubmitNodeCollector 2>&1 || true
-          javap -cp "$MC_JAR" net.minecraft.client.renderer.OrderedSubmitNodeCollector 2>&1 | grep -iE "(interface|submit|custom|model|geometry)" || true
-          javap -cp "$MC_JAR" 'net.minecraft.client.renderer.SubmitNodeCollector$CustomGeometryRenderer' 2>&1 || true
-
-          echo "=== MC: CONTAINER SCREEN & GUI GRAPHICS ==="
-          javap -p -cp "$MC_JAR" net.minecraft.client.gui.screens.inventory.AbstractContainerScreen 2>&1 | grep -iE "(class|AbstractContainerScreen\(|imageWidth|imageHeight|leftPos|topPos|extract|background|title|inventory)" || true
-          javap -cp "$MC_JAR" net.minecraft.client.gui.GuiGraphicsExtractor 2>&1 | grep -iE "(class|public )" | head -n 120 || true
-
-          echo "=== FABRIC: CREATIVE TAB ==="
-          javap -cp "$CREATIVE_JAR" net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab 2>&1 || true
-          javap -cp "$CREATIVE_JAR" net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents 2>&1 || true
-          for cls in $(jar tf "$CREATIVE_JAR" 2>/dev/null | grep 'CreativeModeTabEvents\$' | sed 's/\.class$//' | tr '/' '.'); do
-            javap -cp "$CREATIVE_JAR" "$cls" 2>&1 || true
-          done
-
-          echo "=== FABRIC: KEY MAPPING ==="
-          javap -cp "$KEY_JAR" net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper 2>&1 || true
-
-          echo "=== FABRIC: RENDER LAYER & HUD ==="
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback 2>&1 || true
-          javap -cp "$RENDER_JAR" 'net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback$RegistrationHelper' 2>&1 || true
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement 2>&1 || true
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry 2>&1 || true
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements 2>&1 || true
-
-          echo "=== FABRIC: LEVEL RENDER EVENTS ==="
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents 2>&1 || true
-          for cls in $(jar tf "$RENDER_JAR" 2>/dev/null | grep 'LevelRenderEvents\$' | sed 's/\.class$//' | tr '/' '.'); do
-            javap -cp "$RENDER_JAR" "$cls" 2>&1 || true
-          done
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext 2>&1 || true
-          javap -cp "$RENDER_JAR" net.fabricmc.fabric.api.client.rendering.v1.level.AbstractLevelRenderContext 2>&1 || true
-
-      - name: Inspect 3 missing APIs
-        if: always()
-        run: |
-          MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-merged-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
-          [ -n "$MC_JAR" ] || MC_JAR=$(find .gradle ~/.gradle/caches -type f -name "minecraft-client.jar" 2>/dev/null | head -n 1 || true)
-          NET_JAR=$(find .gradle ~/.gradle/caches -type f -name "fabric-networking-api-v1-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -n 1 || true)
-          echo "=== MC_JAR: $MC_JAR ==="
-          echo "=== NET_JAR: $NET_JAR ==="
-          echo "=== PayloadType classes ==="
-          jar tf "$NET_JAR" 2>/dev/null | grep -i "PayloadType" || true
-          echo "=== PayloadTypeRegistry ==="
-          javap -cp "$NET_JAR" net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry 2>&1 || true
-          for cls in $(jar tf "$NET_JAR" 2>/dev/null | grep 'PayloadTypeRegistry\$' | sed 's/\.class$//' | tr '/' '.' || true); do
-            javap -cp "$NET_JAR" "$cls" 2>&1 || true
-          done
-          echo "=== OwnableEntity ==="
-          javap -cp "$MC_JAR" net.minecraft.world.entity.OwnableEntity 2>&1 || true
-          echo "=== ServerPlayer ==="
-          javap -cp "$MC_JAR" net.minecraft.server.level.ServerPlayer 2>&1 | grep -iE "message|overlay|display|chat|send" || true
-          echo "=== Player ==="
-          javap -cp "$MC_JAR" net.minecraft.world.entity.player.Player 2>&1 | grep -iE "message|overlay|display|chat|send" || true
-
-      - name: Print 9 failing Java files
-        if: always()
-        run: |
-          for f in \
-            src/main/java/com/biznpp/kiaura/network/ModPackets.java \
-            src/main/java/com/biznpp/kiaura/item/ModItems.java \
-            src/main/java/com/biznpp/kiaura/item/AuraItem.java \
-            src/main/java/com/biznpp/kiaura/server/AuraServerHandler.java \
-            src/main/java/com/biznpp/kiaura/client/KiAuraClient.java \
-            src/main/java/com/biznpp/kiaura/client/screen/AuraSlotScreen.java \
-            src/main/java/com/biznpp/kiaura/client/render/AuraHudOverlay.java \
-            src/main/java/com/biznpp/kiaura/client/render/AuraRenderLayer.java \
-            src/main/java/com/biznpp/kiaura/client/render/ShockwaveRenderer.java; do
-            echo "===== FILE: $f ====="
-            cat "$f" || true
-          done
-
-      - name: Upload built JAR
-        if: steps.build.outcome == 'success'
+      - name: Upload built mod JAR
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: KiAura-26.1.2-jar
+          name: kiaura-26.1.2-v5-jar
           path: build/libs/*.jar

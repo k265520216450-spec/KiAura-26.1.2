@@ -2,12 +2,12 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "pattern": [
-    "BGB",
-    " B "
+    " A ",
+    "ABA"
   ],
   "key": {
-    "B": "minecraft:iron_block",
-    "G": "minecraft:iron_ingot"
+    "A": "minecraft:iron_ingot",
+    "B": "minecraft:iron_block"
   },
   "result": {
     "id": "kiaura:iron_aura",

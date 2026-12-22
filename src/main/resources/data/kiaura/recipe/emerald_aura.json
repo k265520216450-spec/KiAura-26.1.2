@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    " A ",
+    "ABA"
+  ],
+  "key": {
+    "A": "minecraft:emerald",
+    "B": "minecraft:emerald_block"
+  },
+  "result": {
+    "id": "kiaura:emerald_aura",
+    "count": 1
+  }
+}

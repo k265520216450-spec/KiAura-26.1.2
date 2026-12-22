@@ -2,11 +2,12 @@
   "schemaVersion": 1,
   "id": "kiaura",
   "version": "${version}",
-  "name": "Ki Aura",
-  "description": "Trang bị Aura Sắt, Vàng, Kim Cương, Netherite vào khe riêng của Steve — hiệu ứng khí công kiểu Songoku, tăng chỉ số, bay tự do, đẩy lùi kẻ địch và kỹ năng Sóng Xung Kích phím [G]!",
+  "name": "KiAura",
+  "description": "8 tiered Ki Aura items with 91-item inverted-T crafting, RGB 4-layer customization, flight/Ki charge [F], Shockwave [G], Light Sphere [I], and Aura Menu [O].",
   "authors": [
     "biznpp"
   ],
+  "contact": {},
   "license": "MIT",
   "icon": "assets/kiaura/icon.png",
   "environment": "*",
