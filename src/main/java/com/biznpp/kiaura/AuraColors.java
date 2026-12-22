@@ -3,8 +3,8 @@ package com.biznpp.kiaura;
 import net.minecraft.network.FriendlyByteBuf;
 
 /**
- * 4-layer customizable RGB colors for KiAura rendering and HUD:
- * Core (Loi), Body (Than), Rim (Vien), Lightning (Set).
+ * 4-layer signature RGB colors for KiAura (Core/Loi, Body/Than, Rim/Vien, Lightning/Set).
+ * Each tier has its own locked palette growing richer, deeper, and bolder from Dirt -> Netherite.
  */
 public final class AuraColors {
     public static final int LAYER_CORE = 0;
@@ -19,13 +19,26 @@ public final class AuraColors {
 
     public record Preset(String translationKey, int coreRgb, int bodyRgb, int rimRgb, int lightningRgb) {}
 
+    // 8 bảng màu riêng biệt theo đúng thứ tự bậc (0: Đất -> 7: Netherite), đậm dần và ngầu dần
+    public static final AuraColors[] TIER_COLORS = new AuraColors[]{
+            new AuraColors(0xF5E6D3, 0xB88255, 0x6E4726, 0xFFD9B0), // 1. Đất - nâu đất mộc, dịu
+            new AuraColors(0xF2F6FA, 0x94A6B8, 0x4A5B6B, 0xDCEAFF), // 2. Đá - xám thép lạnh nhẹ
+            new AuraColors(0xFFE6C7, 0xE66D24, 0x8F2D09, 0xFFCC5C), // 3. Đồng - cam đồng ánh kim
+            new AuraColors(0xFFFFFF, 0xC2D9F0, 0x4D7094, 0xE3F4FF), // 4. Sắt - bạc thép sáng sắc
+            new AuraColors(0xFFFFCC, 0xFFC400, 0xC75300, 0xFFF275), // 5. Vàng - vàng ròng rực chói
+            new AuraColors(0xE0FFFF, 0x00AEFF, 0x0036A3, 0x80F4FF), // 6. Kim Cương - xanh lam điện quang đậm
+            new AuraColors(0xC7FFE2, 0x00D966, 0x004D36, 0x5EFFA8), // 7. Ngọc Lục Bảo - lục bảo sâu huyền bí
+            new AuraColors(0xFFD6FF, 0x8F00FF, 0xD9002B, 0xFF47DA)  // 8. Netherite - tím hắc ám pha đỏ huyết đậm nhất
+    };
+
+    // Giữ lại để tương thích nếu file cũ có gọi tới
     public static final Preset[] PRESETS = new Preset[]{
-            new Preset("preset.kiaura.ui_blue",   0xD4FFFF, 0x38C6FF, 0x226BFF, 0xF2FFFF),
-            new Preset("preset.kiaura.silver_ui", 0xFFFFFF, 0xC6D8EA, 0x7A93B2, 0xEAF6FF),
-            new Preset("preset.kiaura.gold_ki",   0xFFF6A0, 0xFFBE24, 0xFF6814, 0xFFFFDC),
-            new Preset("preset.kiaura.crimson",   0xFFD4C4, 0xFF3A2A, 0x9C0F2E, 0xFFE696),
-            new Preset("preset.kiaura.emerald",   0xC8FFD4, 0x24EA7A, 0x10B094, 0xECFFF0),
-            new Preset("preset.kiaura.void",      0xFFD0FF, 0xB838FF, 0xFF5628, 0xFFE6FF)
+            new Preset("preset.kiaura.ui_blue",   0xE0FFFF, 0x00AEFF, 0x0036A3, 0x80F4FF),
+            new Preset("preset.kiaura.silver_ui", 0xFFFFFF, 0xC2D9F0, 0x4D7094, 0xE3F4FF),
+            new Preset("preset.kiaura.gold_ki",   0xFFFFCC, 0xFFC400, 0xC75300, 0xFFF275),
+            new Preset("preset.kiaura.crimson",   0xFFD6D6, 0xE6192E, 0x7A0016, 0xFF99A8),
+            new Preset("preset.kiaura.emerald",   0xC7FFE2, 0x00D966, 0x004D36, 0x5EFFA8),
+            new Preset("preset.kiaura.void",      0xFFD6FF, 0x8F00FF, 0xD9002B, 0xFF47DA)
     };
 
     public AuraColors(int coreRgb, int bodyRgb, int rimRgb, int lightningRgb) {
@@ -35,9 +48,15 @@ public final class AuraColors {
         this.lightningRgb = lightningRgb & 0xFFFFFF;
     }
 
+    public static AuraColors forTier(int tierOrdinal) {
+        if (tierOrdinal < 0 || tierOrdinal >= TIER_COLORS.length) {
+            return defaultColors();
+        }
+        return TIER_COLORS[tierOrdinal].copy();
+    }
+
     public static AuraColors defaultColors() {
-        Preset p = PRESETS[0];
-        return new AuraColors(p.coreRgb(), p.bodyRgb(), p.rimRgb(), p.lightningRgb());
+        return TIER_COLORS[0].copy();
     }
 
     public AuraColors copy() {
@@ -45,6 +64,7 @@ public final class AuraColors {
     }
 
     public void copyFrom(AuraColors other) {
+        if (other == null) return;
         this.coreRgb = other.coreRgb & 0xFFFFFF;
         this.bodyRgb = other.bodyRgb & 0xFFFFFF;
         this.rimRgb = other.rimRgb & 0xFFFFFF;
