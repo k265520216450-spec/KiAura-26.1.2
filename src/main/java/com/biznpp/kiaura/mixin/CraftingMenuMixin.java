@@ -4,11 +4,8 @@ import com.biznpp.kiaura.StackedRecipeHelper;
 import net.minecraft.world.Container;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.CraftingMenu;
-import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.item.ItemStack;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -19,19 +16,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(CraftingMenu.class)
 public abstract class CraftingMenuMixin {
-    @Shadow @Final private CraftingContainer craftSlots;
-    @Shadow @Final private ResultContainer resultSlots;
 
     @Inject(method = "slotsChanged", at = @At("TAIL"))
     private void kiaura$enforceInvertedTCount(Container container, CallbackInfo ci) {
-        StackedRecipeHelper.MatchResult match = StackedRecipeHelper.inspect(this.craftSlots);
+        if (!(container instanceof CraftingContainer craftSlots)) return;
+
+        StackedRecipeHelper.MatchResult match = StackedRecipeHelper.inspect(craftSlots);
         if (match == null) return;
 
+        CraftingMenu self = (CraftingMenu) (Object) this;
         if (match.hasEnoughCount()) {
-            this.resultSlots.setItem(0, new ItemStack(match.tier().getAuraItem(), 1));
+            self.getSlot(0).set(new ItemStack(match.tier().getAuraItem(), 1));
         } else {
             // Prevents crafting using the preview JSON with only 1 item per outer slot
-            this.resultSlots.setItem(0, ItemStack.EMPTY);
+            self.getSlot(0).set(ItemStack.EMPTY);
         }
     }
 }
