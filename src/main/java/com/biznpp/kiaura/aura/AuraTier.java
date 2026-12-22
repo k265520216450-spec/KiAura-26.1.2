@@ -8,12 +8,20 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 public enum AuraTier {
+    // Tham so: id, visualRank, swDmg, swMaxDmg, swRadius, cooldownTicks,
+    // bonusHealth, bonusArmor, bonusAttackDamage (ADD_VALUE, max tay khong = 1+9=10), bonusSpeedMult, flySpeed,
+    // barrierRadius, kbRes, maxMana (chargeTicks), manaChargePerTick, chargeDmgStep, chargeAtkStep (0 de giu tran 10), chargeFlyStep,
+    // lightSphereMaxRadius (ban kinh no ho [I] toi da),
+    // regenAmp (tu Dat+), hasteAmp (tu Sat+), resistanceAmp (tu Sat+), speedAmp (tu Sat+),
+    // flameLayers, flameHeight, lightningArcs, colors..., rarity, fireRes, slows, ignites, mat, core
     DIRT(
         "dirt_aura", 0,
-        8.0f, 10.0f, 6.0, 90,
-        2.0, 0.5, 0.06, 0.030f,
+        8.0f, 12.0f, 6.0, 90,
+        4.0, 2.0, 1.0, 0.03, 0.030f,
         0.6, 0.05,
-        140, 0.5f, 0.10, 0.0015f,
+        200, 3, 0.5f, 0.0, 0.0005f,
+        10.0,
+        0, -1, -1, -1,
         1, 1.85f, 0,
         0xD8A26B, 0x9B6A3A, 0x5A3D22, 0x7EB848, 0x2F1E10,
         Rarity.COMMON, false, false, false,
@@ -21,10 +29,12 @@ public enum AuraTier {
     ),
     STONE(
         "stone_aura", 0,
-        14.0f, 17.0f, 8.0, 100,
-        4.0, 1.0, 0.11, 0.038f,
+        14.0f, 20.0f, 8.0, 100,
+        8.0, 4.0, 2.0, 0.05, 0.038f,
         0.75, 0.08,
-        160, 0.8f, 0.15, 0.0020f,
+        260, 4, 0.8f, 0.0, 0.0007f,
+        16.0,
+        0, -1, -1, -1,
         1, 2.00f, 0,
         0xDCE3EB, 0x8F98A3, 0x4E5763, 0xB6C2CF, 0x252B33,
         Rarity.COMMON, false, false, false,
@@ -32,10 +42,12 @@ public enum AuraTier {
     ),
     COPPER(
         "copper_aura", 0,
-        20.0f, 24.0f, 10.0, 110,
-        6.0, 1.5, 0.16, 0.046f,
+        20.0f, 28.0f, 11.0, 110,
+        12.0, 6.0, 3.0, 0.08, 0.046f,
         0.9, 0.12,
-        180, 1.2f, 0.20, 0.0025f,
+        320, 5, 1.2f, 0.0, 0.0009f,
+        24.0,
+        0, -1, -1, -1,
         2, 2.18f, 0,
         0xFFC08A, 0xD46E3C, 0x7A371E, 0x46CFA6, 0x3A1A0E,
         Rarity.UNCOMMON, false, false, false,
@@ -43,10 +55,12 @@ public enum AuraTier {
     ),
     IRON(
         "iron_aura", 0,
-        25.0f, 30.0f, 12.0, 120,
-        8.0, 2.0, 0.20, 0.055f,
+        28.0f, 40.0f, 15.0, 120,
+        18.0, 10.0, 4.0, 0.10, 0.055f,
         1.0, 0.15,
-        200, 1.5f, 0.25, 0.003f,
+        400, 6, 1.5f, 0.0, 0.0012f,
+        36.0,
+        1, 0, 0, 0,
         2, 2.35f, 0,
         0xB8D4F2, 0x5682BA, 0x26446E, 0x82B4EC, 0x162942,
         Rarity.UNCOMMON, false, false, false,
@@ -54,10 +68,12 @@ public enum AuraTier {
     ),
     GOLD(
         "gold_aura", 1,
-        50.0f, 60.0f, 22.0, 160,
-        16.0, 4.0, 0.35, 0.075f,
+        50.0f, 68.0f, 20.0, 150,
+        24.0, 14.0, 5.0, 0.12, 0.075f,
         1.7, 0.30,
-        260, 2.5f, 0.5, 0.0045f,
+        500, 8, 2.5f, 0.0, 0.0016f,
+        55.0,
+        1, 1, 0, 0,
         3, 2.70f, 0,
         0xFFB300, 0xE66400, 0x9E2600, 0xFFD000, 0x6E1000,
         Rarity.RARE, false, false, false,
@@ -65,10 +81,12 @@ public enum AuraTier {
     ),
     DIAMOND(
         "diamond_aura", 2,
-        75.0f, 95.0f, 35.0, 200,
-        30.0, 7.5, 0.55, 0.10f,
+        75.0f, 100.0f, 26.0, 180,
+        34.0, 20.0, 6.5, 0.14, 0.10f,
         2.4, 0.55,
-        320, 4.0f, 0.75, 0.006f,
+        620, 10, 4.0f, 0.0, 0.0020f,
+        85.0,
+        2, 1, 1, 1,
         4, 3.15f, 3,
         0x7FB8DB, 0x225B8C, 0x102945, 0x4B91BD, 0x081526,
         Rarity.EPIC, false, true, false,
@@ -76,10 +94,12 @@ public enum AuraTier {
     ),
     EMERALD(
         "emerald_aura", 2,
-        88.0f, 116.0f, 42.0, 230,
-        40.0, 10.0, 0.68, 0.115f,
+        90.0f, 122.0f, 34.0, 210,
+        46.0, 25.0, 7.5, 0.16, 0.115f,
         2.7, 0.72,
-        360, 5.0f, 1.00, 0.007f,
+        760, 12, 5.0f, 0.0, 0.0024f,
+        130.0,
+        2, 2, 1, 1,
         4, 3.40f, 4,
         0xA8FFD0, 0x22C86E, 0x0B5E38, 0x5EF2A5, 0x052B19,
         Rarity.EPIC, false, true, false,
@@ -87,10 +107,12 @@ public enum AuraTier {
     ),
     NETHERITE(
         "netherite_aura", 3,
-        100.0f, 137.5f, 50.0, 260,
-        50.0, 12.5, 0.80, 0.13f,
+        110.0f, 150.0f, 45.0, 240,
+        60.0, 30.0, 9.0, 0.18, 0.13f,
         3.0, 0.90,
-        400, 6.0f, 1.25, 0.008f,
+        1000, 15, 6.0f, 0.0, 0.0028f,
+        200.0,
+        3, 3, 2, 2,
         5, 3.65f, 6,
         0x8A5699, 0x4A2259, 0x5C1922, 0xC75B2A, 0x160A1C,
         Rarity.EPIC, true, true, true,
@@ -98,7 +120,9 @@ public enum AuraTier {
     );
 
     public static final int MAX_SHOCKWAVE_HOLD_TICKS = 40;
-    public static final double MAX_LIGHT_SPHERE_RADIUS = 50.0;
+    public static final int LIGHT_SPHERE_MAX_HOLD_TICKS = 240; // 12s dat ban kinh toi da cua bac
+    public static final double LIGHT_SPHERE_MAX_SECONDS = LIGHT_SPHERE_MAX_HOLD_TICKS / 20.0;
+    public static final double MAX_LIGHT_SPHERE_RADIUS = 200.0; // Tran toan cuc cho Netherite
 
     public final String itemName;
     private final int visualRank;
@@ -107,15 +131,22 @@ public enum AuraTier {
     public final double shockwaveRadius;
     public final int cooldownTicks;
     public final double bonusHealth;
+    public final double bonusArmor;
     public final double bonusAttackDamage;
     public final double bonusSpeedMultiplier;
     public final float flySpeed;
     public final double barrierRadius;
     public final double knockbackResistance;
-    public final int maxChargeTicks;
+    public final int maxChargeTicks; // Dung luong thanh Mana toi da cua bac
+    public final int manaChargePerTick; // Toc do hoi Mana moi tick khi giu [F]
     public final float chargeDamageStep;
     public final double chargeAttackStep;
     public final float chargeFlySpeedStep;
+    public final double lightSphereMaxRadius; // Ban kinh no ho [I] toi da theo bac
+    public final int regenAmp; // -1 = khong co, 0 = I, 1 = II, 2 = III, 3 = IV
+    public final int hasteAmp;
+    public final int resistanceAmp;
+    public final int speedAmp;
     public final int flameLayers;
     public final float flameHeight;
     public final int lightningArcs;
@@ -139,15 +170,22 @@ public enum AuraTier {
         double shockwaveRadius,
         int cooldownTicks,
         double bonusHealth,
+        double bonusArmor,
         double bonusAttackDamage,
         double bonusSpeedMultiplier,
         float flySpeed,
         double barrierRadius,
         double knockbackResistance,
         int maxChargeTicks,
+        int manaChargePerTick,
         float chargeDamageStep,
         double chargeAttackStep,
         float chargeFlySpeedStep,
+        double lightSphereMaxRadius,
+        int regenAmp,
+        int hasteAmp,
+        int resistanceAmp,
+        int speedAmp,
         int flameLayers,
         float flameHeight,
         int lightningArcs,
@@ -170,15 +208,22 @@ public enum AuraTier {
         this.shockwaveRadius = shockwaveRadius;
         this.cooldownTicks = cooldownTicks;
         this.bonusHealth = bonusHealth;
+        this.bonusArmor = bonusArmor;
         this.bonusAttackDamage = bonusAttackDamage;
         this.bonusSpeedMultiplier = bonusSpeedMultiplier;
         this.flySpeed = flySpeed;
         this.barrierRadius = barrierRadius;
         this.knockbackResistance = knockbackResistance;
         this.maxChargeTicks = maxChargeTicks;
+        this.manaChargePerTick = manaChargePerTick;
         this.chargeDamageStep = chargeDamageStep;
         this.chargeAttackStep = chargeAttackStep;
         this.chargeFlySpeedStep = chargeFlySpeedStep;
+        this.lightSphereMaxRadius = Math.min(MAX_LIGHT_SPHERE_RADIUS, lightSphereMaxRadius);
+        this.regenAmp = regenAmp;
+        this.hasteAmp = hasteAmp;
+        this.resistanceAmp = resistanceAmp;
+        this.speedAmp = speedAmp;
         this.flameLayers = flameLayers;
         this.flameHeight = flameHeight;
         this.lightningArcs = lightningArcs;
@@ -198,6 +243,29 @@ public enum AuraTier {
     /** Visual/combat scaling rank matching original V4 (Iron=0, Gold=1, Diamond=2, Netherite=3). */
     public int rank() {
         return visualRank;
+    }
+
+    public int shockwaveManaCost(float holdRatio) {
+        float clamped = Math.max(0.0f, Math.min(1.0f, holdRatio));
+        return Math.max(1, Math.round(maxChargeTicks * (0.20f + 0.15f * clamped)));
+    }
+
+    public int lightSphereStartManaCost() {
+        return Math.max(1, Math.round(maxChargeTicks * 0.25f));
+    }
+
+    public int lightSphereUpfrontManaCost() {
+        return Math.max(1, Math.round(maxChargeTicks * 0.10f));
+    }
+
+    public int lightSphereHoldDrainBudget() {
+        return Math.max(1, Math.round(maxChargeTicks * 0.80f));
+    }
+
+    public double computeLightSphereCraterRadius(double seconds) {
+        double t = Math.min(1.0, Math.max(0.0, seconds / LIGHT_SPHERE_MAX_SECONDS));
+        double minR = Math.min(lightSphereMaxRadius, 3.0 + ordinal() * 0.6);
+        return Math.min(lightSphereMaxRadius, minR + (lightSphereMaxRadius - minR) * Math.pow(t, 0.85));
     }
 
     public Item getMaterialItem() {
