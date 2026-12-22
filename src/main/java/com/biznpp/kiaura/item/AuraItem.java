@@ -78,15 +78,31 @@ public class AuraItem extends Item {
         TooltipFlag flag
     ) {
         tooltip.accept(Component.translatable("tooltip.kiaura.equip_hint"));
-        tooltip.accept(Component.translatable(
-            "tooltip.kiaura.stats",
+        tooltip.accept(Component.literal(String.format(
+            "§aMáu +%d §7| §eGiáp +%d §7| §cCông +%.1f (tay không %.1f)",
             (int) tier.bonusHealth,
-            (int) tier.bonusAttackDamage,
-            (int) Math.round(tier.bonusSpeedMultiplier * 100.0)
-        ));
-        tooltip.accept(Component.translatable("tooltip.kiaura.flight", tier.flySpeed / 0.05f));
+            (int) tier.bonusArmor,
+            tier.bonusAttackDamage,
+            1.0 + tier.bonusAttackDamage
+        )));
+        String passiveLine = "§dHồi máu " + (tier.regenAmplifier + 1);
+        if (tier.hasteAmplifier >= 0) {
+            passiveLine += " §7| §bĐào nhanh " + (tier.hasteAmplifier + 1)
+                + " • Đề kháng " + (tier.resistanceAmplifier + 1)
+                + " • Chạy nhanh " + (tier.speedAmplifier + 1);
+        }
+        tooltip.accept(Component.literal(passiveLine));
+        tooltip.accept(Component.literal(String.format(
+            "§6[F] Mana %d (100%% mở Bay & Kỹ năng) §7• §bBay x%.2f",
+            tier.maxChargeTicks, tier.flySpeed / 0.05f
+        )));
+        tooltip.accept(Component.literal(String.format(
+            "§e[G] Xung: %d DMG • %dm §7| §c[I] Nổ Max: %dm (%ds)",
+            (int) tier.shockwaveDamage,
+            (int) tier.shockwaveRadius,
+            (int) tier.maxLightSphereRadius,
+            tier.lightSphereMaxSeconds
+        )));
         tooltip.accept(Component.translatable("tooltip.kiaura.knockback", tier.barrierRadius));
-        tooltip.accept(Component.translatable("tooltip.kiaura.charge", (int) tier.chargeDamageStep, tier.maxChargeTicks / 10));
-        tooltip.accept(Component.translatable("tooltip.kiaura.shockwave", (int) tier.shockwaveDamage, (int) tier.shockwaveRadius));
     }
 }
