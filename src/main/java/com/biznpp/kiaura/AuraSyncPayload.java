@@ -13,12 +13,16 @@ public record AuraSyncPayload(
         AuraColors colors,
         boolean chargingKi,
         float kiCharge,
+        int kiChargeTicks,
         boolean chargingShockwave,
         float shockwaveCharge,
+        int shockwaveHoldTicks,
         int shockwaveCooldown,
         boolean chargingLightSphere,
         float lightSphereCharge,
+        int lightSphereHoldTicks,
         int lightSphereCooldown,
+        boolean barrierEnabled,
         int comboWindowTicks
 ) implements CustomPacketPayload {
     public static final Type<AuraSyncPayload> TYPE =
@@ -31,12 +35,16 @@ public record AuraSyncPayload(
                 p.colors.write(buf);
                 buf.writeBoolean(p.chargingKi);
                 buf.writeFloat(p.kiCharge);
+                buf.writeVarInt(p.kiChargeTicks);
                 buf.writeBoolean(p.chargingShockwave);
                 buf.writeFloat(p.shockwaveCharge);
+                buf.writeVarInt(p.shockwaveHoldTicks);
                 buf.writeVarInt(p.shockwaveCooldown);
                 buf.writeBoolean(p.chargingLightSphere);
                 buf.writeFloat(p.lightSphereCharge);
+                buf.writeVarInt(p.lightSphereHoldTicks);
                 buf.writeVarInt(p.lightSphereCooldown);
+                buf.writeBoolean(p.barrierEnabled);
                 buf.writeVarInt(p.comboWindowTicks);
             },
             buf -> new AuraSyncPayload(
@@ -45,12 +53,16 @@ public record AuraSyncPayload(
                     AuraColors.read(buf),
                     buf.readBoolean(),
                     buf.readFloat(),
-                    buf.readBoolean(),
-                    buf.readFloat(),
                     buf.readVarInt(),
                     buf.readBoolean(),
                     buf.readFloat(),
                     buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readBoolean(),
+                    buf.readFloat(),
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readBoolean(),
                     buf.readVarInt()
             )
     );
