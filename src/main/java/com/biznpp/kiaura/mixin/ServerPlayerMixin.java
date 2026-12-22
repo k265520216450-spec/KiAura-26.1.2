@@ -3,7 +3,10 @@ package com.biznpp.kiaura.mixin;
 import com.biznpp.kiaura.AuraData;
 import com.biznpp.kiaura.AuraSlotHolder;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,14 +24,13 @@ public abstract class ServerPlayerMixin implements AuraSlotHolder {
     }
 
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
-    private void kiaura$saveAura(CompoundTag tag, CallbackInfo ci) {
-        tag.put("KiAuraData", kiaura$data.saveToTag());
+    private void kiaura$saveAura(ValueOutput output, CallbackInfo ci) {
+        CompoundTag tag = kiaura$data.saveToTag();
+        output.store("KiAuraData", CompoundTag.CODEC, tag);
     }
 
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
-    private void kiaura$loadAura(CompoundTag tag, CallbackInfo ci) {
-        if (tag.contains("KiAuraData")) {
-            kiaura$data.loadFromTag(tag.getCompoundOrEmpty("KiAuraData"));
-        }
+    private void kiaura$loadAura(ValueInput input, CallbackInfo ci) {
+        input.read("KiAuraData", CompoundTag.CODEC).ifPresent(kiaura$data::loadFromTag);
     }
 }
