@@ -10,7 +10,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -22,7 +21,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityReference;
@@ -57,12 +55,13 @@ public final class AuraServerHandler {
     private static final Identifier KB_RES_MOD = KiAuraMod.id("aura_kb_res");
     private static final float DEFAULT_FLY_SPEED = 0.05f;
     private static final float MAX_FLY_SPEED = 0.45f;
+    private static final double MAX_MELEE_BONUS_DAMAGE = 9.0; // +1 tay khong = dung 10 dame danh thuong
     private static final int MAX_BREAK_PER_TICK = 32;
 
-    // Ngan sach khoet ho theo tick de ho toi da ban kinh 200 (duong kinh 400) khong treo server
-    private static final int CRATER_BLOCKS_PER_TICK = 6000;
-    private static final int CRATER_SCANS_PER_TICK = 48000;
-    private static final int MAX_PENDING_CRATERS = 3;
+    // Ngan sach dao ho muot cho ban kinh toi da 200 block (khong load chunk chua mo)
+    private static final int CRATER_BLOCKS_PER_TICK = 7500;
+    private static final int CRATER_SCANS_PER_TICK = 90000;
+    private static final int MAX_PENDING_CRATERS = 2;
     private static final int CRATER_SET_BLOCK_FLAGS =
         Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
@@ -170,24 +169,23 @@ public final class AuraServerHandler {
             if (data.charging()) AuraAttachments.set(player, data.withCharging(false));
             return;
         }
+        if (charging && data.lightSphereCharging()) return;
         if (data.charging() == charging) return;
 
         AuraTier tier = tierOpt.get();
         AuraData updated = data.withCharging(charging);
-        AuraAttachments.set(player, updated);
-
         if (charging) {
+            AuraAttachments.set(player, updated);
             if (player.level() instanceof ServerLevel level) {
                 double x = player.getX(), y = player.getY(), z = player.getZ();
-                level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.15f, 0.58f + tier.rank() * 0.08f);
-                level.playSound(null, x, y, z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 0.65f + tier.rank() * 0.14f, 0.72f);
+                level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.3f, 0.58f + tier.rank() * 0.08f);
+                level.playSound(null, x, y, z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 0.7f + tier.rank() * 0.15f, 0.72f);
             }
         } else {
-            // Nha [F] giu nguyen thanh Mana, khong tu no lam hao Mana
-            int pct = updated.manaPercent(tier);
-            String state = updated.manaUnlocked() ? "SAN SANG BAY & KY NANG" : "Can 100% de mo khoa";
-            player.sendOverlayMessage(Component.literal(String.format("Mana: %d%% (%d/%d) - %s",
-                pct, updated.chargeTicks(), tier.maxChargeTicks, state)));
+            AuraAttachments.set(player, updated);
+            int pct = Math.round(updated.chargeRatio(tier) * 100.0f);
+            String state = updated.manaFlightActive() ? "§aBay & Ky nang: MO" : "§7Bay & Ky nang: KHOA (can 100%)";
+            player.sendOverlayMessage(Component.literal(String.format("§bMana: %d%% §7| %s", pct, state)));
         }
     }
 
@@ -206,22 +204,25 @@ public final class AuraServerHandler {
 
         AuraTier tier = tierOpt.get();
         if (holding) {
+            if (!data.manaFlightActive()) {
+                if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                    AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+                }
+                player.sendOverlayMessage(Component.literal("§cGong [F] len 100% Mana de mo khoa Bay & Ky nang!"));
+                return;
+            }
+            if (data.chargeTicks() < tier.minShockwaveMana()) {
+                if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                    AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+                }
+                player.sendOverlayMessage(Component.literal("§cKhong du Mana! Can >= 25% Mana de dung [G]."));
+                return;
+            }
             if (data.cooldownTicks() > 0) {
                 if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
                     AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
                 }
                 player.sendOverlayMessage(Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f));
-                return;
-            }
-            int minCost = tier.shockwaveManaCost(0.0f);
-            if (!data.manaUnlocked()) {
-                player.sendOverlayMessage(Component.literal(String.format(
-                    "Chua mo khoa Mana! Giu [F] len 100%% (hien %d%%)", data.manaPercent(tier))));
-                return;
-            }
-            if (data.chargeTicks() < minCost) {
-                player.sendOverlayMessage(Component.literal(String.format(
-                    "Khong du Mana [G]! Can >=20%% (hien %d%%)", data.manaPercent(tier))));
                 return;
             }
             if (!data.shockwaveCharging()) {
@@ -252,23 +253,16 @@ public final class AuraServerHandler {
 
         AuraTier tier = tierOpt.get();
         if (holding) {
-            if (!data.manaUnlocked()) {
-                player.sendOverlayMessage(Component.literal(String.format(
-                    "Chua mo khoa Mana! Giu [F] len 100%% (hien %d%%)", data.manaPercent(tier))));
+            if (!data.manaFlightActive()) {
+                player.sendOverlayMessage(Component.literal("§cGong [F] len 100% Mana de mo khoa Qua Cau [I]!"));
                 return;
             }
-            int startCost = tier.lightSphereStartManaCost();
-            if (data.chargeTicks() < startCost) {
-                player.sendOverlayMessage(Component.literal(String.format(
-                    "Khong du Mana [I]! Can >=25%% (hien %d%%)", data.manaPercent(tier))));
+            if (data.chargeTicks() < tier.minLightSphereMana()) {
+                player.sendOverlayMessage(Component.literal("§cCan >= 25% Mana de tu Qua Cau [I]!"));
                 return;
             }
             if (!data.lightSphereCharging()) {
-                int remainMana = Math.max(0, data.chargeTicks() - tier.lightSphereUpfrontManaCost());
-                AuraData next = data
-                    .withManaState(remainMana, remainMana > 0 && data.manaUnlocked())
-                    .withShockwaveCharge(false, 0)
-                    .withLightSphere(true, 0);
+                AuraData next = data.withCharging(false).withShockwaveCharge(false, 0).withLightSphere(true, 0);
                 AuraAttachments.set(player, next);
                 if (player.level() instanceof ServerLevel level) {
                     double x = player.getX(), y = player.getY(), z = player.getZ();
@@ -283,7 +277,7 @@ public final class AuraServerHandler {
             if (heldTicks >= 10 && player.level() instanceof ServerLevel level) {
                 detonateLightSphere(level, player, tier, data, heldTicks);
             } else {
-                player.sendOverlayMessage(Component.literal("Giu [I] lau hon (>=0.5s) de hoi tu!"));
+                player.sendOverlayMessage(Component.literal("§eGiu [I] lau hon (>=0.5s) de hoi tu!"));
             }
         }
     }
@@ -328,52 +322,45 @@ public final class AuraServerHandler {
         }
 
         AuraTier tier = tierOpt.get();
+        // Cat gioi han cho file save cu neu chargeTicks cu cao hon max moi
+        if (next.chargeTicks() > tier.maxChargeTicks) {
+            next = next.withManaState(tier.maxChargeTicks, 0, next.manaFlightActive());
+        }
 
-        // 1. Nap thanh Mana [F] — dat 100% moi mo khoa Bay & Ky nang (ap dung cho moi Aura)
-        if (next.charging()) {
+        // Co che Mana [F]: nap len 100% moi mo khoa bay & ky nang, KHONG tu tut theo thoi gian
+        if (next.charging() && !next.lightSphereCharging()) {
             int prevTicks = next.chargeTicks();
-            boolean prevUnlocked = next.manaUnlocked();
-            int newTicks = Math.min(tier.maxChargeTicks, prevTicks + tier.manaChargePerTick);
-            boolean unlocked = prevUnlocked || newTicks >= tier.maxChargeTicks;
-            next = next.withManaState(newTicks, unlocked);
-
-            if (!prevUnlocked && unlocked) {
-                if (player.level() instanceof ServerLevel level) {
-                    double x = player.getX(), y = player.getY(), z = player.getZ();
-                    level.playSound(null, x, y, z, SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 1.0f, 1.15f);
-                    level.playSound(null, x, y, z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.9f, 1.05f);
-                    level.sendParticles(ParticleTypes.END_ROD, x, y + 1.2, z, 28, 0.7, 0.9, 0.7, 0.25);
-                }
-                player.sendOverlayMessage(Component.literal("Mana 100%! Mo khoa BAY & Ky nang [G]/[I]!"));
-            } else if (player.tickCount % 6 == 0) {
-                player.sendOverlayMessage(Component.literal(String.format(
-                    "Nap Mana [F]: %d%% (%d/%d)%s",
-                    next.manaPercent(tier), newTicks, tier.maxChargeTicks,
-                    unlocked ? " [BAY OK]" : ""
-                )));
-            }
-
+            int newTicks = Math.min(tier.maxChargeTicks, prevTicks + tier.chargeGainPerTick());
+            boolean justUnlocked = !next.manaFlightActive() && newTicks >= tier.maxChargeTicks;
+            boolean active = next.manaFlightActive() || newTicks >= tier.maxChargeTicks;
+            next = next.withManaState(newTicks, 0, active);
             if (player.level() instanceof ServerLevel level) {
-                tickChargingBurst(level, player, tier, next);
+                if (justUnlocked) {
+                    triggerChargeReleaseBlast(level, player, tier, next);
+                    player.sendOverlayMessage(Component.literal("§aKi/Mana 100%! Da mo khoa Bay & Ky nang!"));
+                } else {
+                    tickChargingBurst(level, player, tier, next);
+                }
+            }
+        } else if (!next.lightSphereCharging()
+            && player.getAbilities().flying
+            && !player.isCreative()
+            && !player.isSpectator()) {
+            // Bay ton mana (Sprint ton nhanh hon)
+            int drain = player.isSprinting() ? 1 : (player.tickCount % 3 == 0 ? 1 : 0);
+            if (drain > 0) {
+                int remain = Math.max(0, next.chargeTicks() - drain);
+                boolean stillActive = remain > 0;
+                next = next.withManaState(remain, 0, stillActive);
+                if (!stillActive) {
+                    player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 60, 0, true, false, false));
+                    player.sendOverlayMessage(Component.literal("§cHet Mana! Giu [F] len 100% de bay tiep!"));
+                }
             }
         }
 
-        // 2. Bay tieu hao Mana (Survival / Adventure)
-        if (!player.isCreative() && !player.isSpectator() && player.getAbilities().flying && next.chargeTicks() > 0) {
-            int drain = player.isSprinting() ? 2 : 1;
-            int afterFlight = Math.max(0, next.chargeTicks() - drain);
-            boolean stillUnlocked = afterFlight > 0 && next.manaUnlocked();
-            next = next.withManaState(afterFlight, stillUnlocked);
-            if (!stillUnlocked) {
-                player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 80, 0, true, false, true));
-                player.fallDistance = 0.0f;
-                player.sendOverlayMessage(Component.literal("Het Mana! Giu [F] nap 100% de bay lai!"));
-            }
-        }
-
-        // 3. Giu song xung kich [G]
         if (next.shockwaveCharging()) {
-            if (next.cooldownTicks() > 0 || !next.manaUnlocked()) {
+            if (next.cooldownTicks() > 0 || !next.manaFlightActive() || next.chargeTicks() < tier.minShockwaveMana()) {
                 next = next.withShockwaveCharge(false, 0);
             } else {
                 int prevHold = next.shockwaveHoldTicks();
@@ -387,52 +374,53 @@ public final class AuraServerHandler {
             }
         }
 
-        // 4. Giu qua cau Mat Troi [I] — hut Mana lien tuc khi qua cau lon dan den ban kinh max cua bac
+        boolean autoDetonated = false;
         if (next.lightSphereCharging()) {
-            int newTicks = next.lightSphereTicks() + 1;
-            int drainBudget = tier.lightSphereHoldDrainBudget();
-            int prevSpent = (int) (((long) Math.min(newTicks - 1, AuraTier.LIGHT_SPHERE_MAX_HOLD_TICKS) * drainBudget)
-                / AuraTier.LIGHT_SPHERE_MAX_HOLD_TICKS);
-            int curSpent = (int) (((long) Math.min(newTicks, AuraTier.LIGHT_SPHERE_MAX_HOLD_TICKS) * drainBudget)
-                / AuraTier.LIGHT_SPHERE_MAX_HOLD_TICKS);
-            int deltaDrain = Math.max(0, curSpent - prevSpent);
-            int afterDrain = Math.max(0, next.chargeTicks() - deltaDrain);
+            int prevHold = next.lightSphereTicks();
+            int newTicks = prevHold + 1;
+            int targetTicks = tier.lightSphereTargetTicks();
+            int spentBefore = (int) Math.round(tier.maxChargeTicks * 0.90 * Math.min(1.0, (double) prevHold / targetTicks));
+            int spentNow = (int) Math.round(tier.maxChargeTicks * 0.90 * Math.min(1.0, (double) newTicks / targetTicks));
+            int drain = Math.max(0, spentNow - spentBefore);
+            int remain = Math.max(0, next.chargeTicks() - drain);
 
-            if (afterDrain <= 0 && deltaDrain > 0) {
-                AuraData emptied = next.withManaState(0, false).withLightSphere(false, 0);
-                AuraAttachments.set(player, emptied);
-                if (newTicks >= 10 && player.level() instanceof ServerLevel level) {
-                    detonateLightSphere(level, player, tier, emptied, newTicks);
-                } else {
-                    player.sendOverlayMessage(Component.literal("Het Mana! Khong the tiep tuc hoi tu [I]!"));
+            if (remain <= 0) {
+                next = next.withLightSphere(false, 0).withManaState(0, 0, false);
+                AuraAttachments.set(player, next);
+                autoDetonated = true;
+                if (!player.onGround() && !player.isCreative() && !player.isSpectator()) {
+                    player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 60, 0, true, false, false));
                 }
-                next = emptied;
+                if (newTicks >= 10 && player.level() instanceof ServerLevel level) {
+                    detonateLightSphere(level, player, tier, next, newTicks);
+                    player.sendOverlayMessage(Component.literal("§eHet Mana — Qua Cau [I] tu kich no!"));
+                } else {
+                    player.sendOverlayMessage(Component.literal("§cHet Mana khi tu [I]!"));
+                }
             } else {
-                next = next.withManaState(afterDrain, afterDrain > 0 && next.manaUnlocked())
-                    .withLightSphere(true, newTicks);
+                next = next.withLightSphere(true, newTicks).withManaState(remain, 0, next.manaFlightActive());
                 if (player.level() instanceof ServerLevel level) {
                     tickLightSphereCharge(level, player, tier, next);
                 }
             }
         }
 
-        if (!next.equals(data)) {
+        if (!autoDetonated && !next.equals(data)) {
             AuraAttachments.set(player, next);
         }
 
-        // 5. Chi so thuoc tinh (Giap, Mau, Sat thuong cong thang <= 10 danh thuong, Toc do, Khang day lui)
-        applyModifiers(player, tier);
+        // Chi cong thang sat thuong (MAX_MELEE_BONUS_DAMAGE = 9.0 -> tay khong dung 10 dame max), giap toi da 30
+        double clampedAtk = Math.min(MAX_MELEE_BONUS_DAMAGE, tier.bonusAttackDamage);
+        applyModifiers(player, tier, clampedAtk);
 
-        // 6. Cap quyen bay CHI KHI Mana da mo khoa 100% va con > 0
+        // Bay mo khoa cho moi loai Aura khi da gong len 100% va con Mana
         float chargeRatio = next.chargeRatio(tier);
-        if (next.manaUnlocked() && next.chargeTicks() > 0) {
-            float targetFly = Math.min(MAX_FLY_SPEED, tier.flySpeed + chargeRatio * tier.chargeFlySpeedStep * 20.0f);
+        float targetFly = Math.min(MAX_FLY_SPEED, tier.flySpeed + next.chargeSteps() * tier.chargeFlySpeedStep);
+        if (next.manaFlightActive() && next.chargeTicks() > 0) {
             grantFlight(player, targetFly);
         } else {
             restoreFlight(player);
         }
-
-        // 7. Hieu ung buff theo thu hang: Dat+ (Hoi mau), Sat+ (Dao nhanh, De khang, Chay nhanh), Netherite (Khang lua)
         applyTierPassives(player, tier);
 
         player.fallDistance = 0.0f;
@@ -451,17 +439,21 @@ public final class AuraServerHandler {
     }
 
     private static void tickChargingBurst(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data) {
+        int steps = data.chargeSteps();
         float ratio = data.chargeRatio(tier);
-        int pulseEvery = Math.max(6, 12 - Math.round(ratio * 5.0f));
+        int pulseEvery = Math.max(6, 12 - steps / 4);
         if (player.tickCount % pulseEvery != 0) return;
 
         double x = player.getX(), y = player.getY(), z = player.getZ();
-        level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.0f + ratio * 0.7f, 0.56f + ratio * 0.42f);
-        level.playSound(null, x, y, z, SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.85f + ratio * 0.6f, 0.54f + ratio * 0.4f);
+        level.playSound(null, x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.1f + ratio * 0.8f, 0.56f + ratio * 0.42f);
+        level.playSound(null, x, y, z, SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.95f + ratio * 0.65f, 0.54f + ratio * 0.4f);
 
-        if (ratio > 0.25f && player.tickCount % (pulseEvery * 2) == 0) {
-            level.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.75f + ratio * 0.75f, 0.56f + ratio * 0.34f);
-            level.playSound(null, x, y, z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.65f + ratio * 0.65f, 0.64f + ratio * 0.26f);
+        if (steps > 0 && player.tickCount % (pulseEvery * 2) == 0) {
+            level.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.9f + ratio * 0.85f, 0.54f + ratio * 0.34f);
+            level.playSound(null, x, y, z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 0.7f + ratio * 0.75f, 0.62f + ratio * 0.28f);
+            if (tier.rank() >= AuraTier.GOLD.rank() && ratio > 0.35f) {
+                level.playSound(null, x, y, z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 0.65f + ratio * 0.65f, 0.68f + ratio * 0.22f);
+            }
         }
 
         AuraColors resolved = data.resolvedColors(tier);
@@ -492,6 +484,74 @@ public final class AuraServerHandler {
                 e.igniteForSeconds(2.0f);
             }
         }
+    }
+
+    private static void triggerChargeReleaseBlast(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data) {
+        int steps = data.chargeSteps();
+        float ratio = data.chargeRatio(tier);
+        float blastDamage = 8.0f + tier.rank() * 6.0f + steps * tier.chargeDamageStep * 0.85f;
+        double radius = Math.min(28.0, Math.max(6.0, tier.shockwaveRadius * 0.45));
+        Vec3 center = player.position().add(0.0, 0.9, 0.0);
+
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS,
+            1.8f + tier.rank() * 0.35f, 0.54f - ratio * 0.06f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS,
+            1.6f + ratio * 0.6f, 0.56f + tier.rank() * 0.06f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS,
+            1.4f + ratio * 0.8f, 0.62f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS,
+            1.5f, 0.48f);
+
+        DamageSource source = level.damageSources().playerAttack(player);
+        AABB area = player.getBoundingBox().inflate(radius);
+        for (LivingEntity target : level.getEntitiesOfClass(
+            LivingEntity.class, area,
+            e -> e != player && e.isAlive() && !isFriendlyPet(player, e) && e.position().distanceTo(center) <= radius
+        )) {
+            double dist = target.position().distanceTo(center);
+            target.hurtServer(level, source, blastDamage);
+
+            Vec3 dir = target.position().subtract(center);
+            Vec3 horiz = new Vec3(dir.x, 0, dir.z);
+            if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
+            else horiz = new Vec3(1, 0, 0);
+            double impulse = (1.55 + tier.rank() * 0.55 + ratio * 1.15) * Math.max(0.45, 1.0 - (dist / radius) * 0.40);
+            target.push(horiz.x * impulse, 0.65 + tier.rank() * 0.16 + ratio * 0.25, horiz.z * impulse);
+            target.hurtMarked = true;
+
+            if (tier.slowsEnemies) target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 2));
+            if (tier.ignitesEnemies) target.igniteForSeconds(4.0f);
+        }
+
+        AuraColors resolved = data.resolvedColors(tier);
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 1.9f);
+        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 2.4f);
+        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.5f);
+        int ringPoints = 44 + tier.rank() * 18 + Math.round(ratio * 22.0f);
+        for (int i = 0; i < ringPoints; i++) {
+            double angle = (2.0 * Math.PI * i) / ringPoints;
+            double speed = 0.72 + tier.rank() * 0.22 + ratio * 0.35;
+            level.sendParticles(bodyDust, center.x, center.y, center.z, 0, Math.cos(angle) * speed, 0.05, Math.sin(angle) * speed, 1.0);
+            if (i % 2 == 0) {
+                level.sendParticles(coreDust, center.x + Math.cos(angle) * 1.2, center.y, center.z + Math.sin(angle) * 1.2, 1, 0.15, 0.3, 0.15, 0.08);
+            }
+            if (i % 3 == 0) {
+                level.sendParticles(sparkDust, center.x + Math.cos(angle) * 1.6, center.y + 0.4, center.z + Math.sin(angle) * 1.6, 1, 0.2, 0.45, 0.2, 0.12);
+            }
+        }
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y, center.z, 1, 0, 0, 0, 0);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, center.x, center.y + 0.4, center.z, 18, 1.2, 0.6, 1.2, 0.14);
+
+        broadcastVisual(level, player, new ShockwaveVisualPayload(
+            center.x, player.getY() + 0.15, center.z, tier.itemName, (float) radius,
+            resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
+            true
+        ), radius + 52.0);
+        broadcastVisual(level, player, new ShockwaveVisualPayload(
+            center.x, player.getY() + 0.25, center.z, tier.itemName, (float) Math.max(4.0, radius * 0.58),
+            resolved.sparkColor(), resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(),
+            false
+        ), radius + 40.0);
     }
 
     private static void tickShockwaveCharge(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data, boolean justMaxed) {
@@ -532,7 +592,7 @@ public final class AuraServerHandler {
     private static void tickLightSphereCharge(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data) {
         int ticks = data.lightSphereTicks();
         double seconds = ticks / 20.0;
-        float ratio = data.lightSphereRatio();
+        float ratio = data.lightSphereRatio(tier);
         AuraColors resolved = data.resolvedColors(tier);
         double x = player.getX(), y = player.getY(), z = player.getZ();
 
@@ -583,11 +643,12 @@ public final class AuraServerHandler {
         if (ticks % 5 == 0) {
             double tierScale = 1.0 + tier.rank() * 0.55;
             double estDmg = (45.0 + seconds * 60.0 + seconds * seconds * 22.0) * tierScale;
-            double estCraterR = tier.computeLightSphereCraterRadius(seconds);
-            String maxTag = estCraterR >= tier.lightSphereMaxRadius ? " (MAX)" : "";
+            double estCraterR = tier.computeLightSphereRadius(seconds);
+            int manaPct = Math.round(data.chargeRatio(tier) * 100.0f);
+            String maxTag = estCraterR >= tier.maxLightSphereRadius ? " (MAX)" : "";
             player.sendOverlayMessage(Component.literal(String.format(
-                "Hoi tu [I]: %.1fs | Mana %d%% | DMG: %.0f | BK: %.0fm%s",
-                seconds, data.manaPercent(tier), estDmg, estCraterR, maxTag
+                "Hoi tu [I]: %.1fs | Mana %d%% | Ho: %.0fm (d=%.0f)%s | DMG: %.0f",
+                seconds, manaPct, estCraterR, estCraterR * 2.0, maxTag, estDmg
             )));
         }
 
@@ -615,16 +676,16 @@ public final class AuraServerHandler {
     }
 
     private static void detonateLightSphere(ServerLevel level, ServerPlayer player, AuraTier tier, AuraData data, int ticks) {
-        double seconds = Math.min(AuraTier.LIGHT_SPHERE_MAX_SECONDS, ticks / 20.0);
+        double seconds = ticks / 20.0;
         float tierScale = 1.0f + tier.rank() * 0.55f;
         double rawDmg = (45.0 + seconds * 60.0 + seconds * seconds * 22.0) * tierScale;
         float totalDmg = rawDmg >= Float.MAX_VALUE / 4.0 ? Float.MAX_VALUE / 4.0f : (float) rawDmg;
-        double craterRadius = tier.computeLightSphereCraterRadius(seconds);
-        double dmgRadius = Math.min(220.0, Math.max(craterRadius * 1.15, 10.0 + seconds * 6.0 + tier.ordinal() * 2.5));
+        double craterRadius = tier.computeLightSphereRadius(seconds);
+        double dmgRadius = Math.min(240.0, Math.max(craterRadius * 1.25, 14.0 + seconds * 6.0 + tier.rank() * 4.0));
 
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        double aimDist = Math.min(180.0, 32.0 + craterRadius * 0.75);
+        double aimDist = Math.min(160.0, 35.0 + craterRadius * 0.65);
         BlockHitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(aimDist)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         Vec3 impact;
         if (hit.getType() == HitResult.Type.BLOCK) {
@@ -633,7 +694,7 @@ public final class AuraServerHandler {
             Vec3 horiz = new Vec3(look.x, 0.0, look.z);
             if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
             else horiz = new Vec3(1.0, 0.0, 0.0);
-            impact = player.position().add(horiz.scale(Math.min(120.0, 12.0 + craterRadius * 0.55)));
+            impact = player.position().add(horiz.scale(Math.min(110.0, 12.0 + craterRadius * 0.5)));
         }
 
         level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4.0f, 0.42f);
@@ -668,17 +729,17 @@ public final class AuraServerHandler {
         }
 
         AuraColors resolved = data.resolvedColors(tier);
-        float visualR = (float) Math.min(220.0, Math.max(12.0, craterRadius * 1.15));
+        float visualR = (float) Math.min(220.0, Math.max(16.0, craterRadius * 1.15));
         broadcastVisualAt(level, impact, new ShockwaveVisualPayload(
             impact.x, impact.y + 0.3, impact.z, tier.itemName, visualR,
             resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
             true
-        ), visualR + 160.0);
+        ), visualR + 128.0);
         broadcastVisualAt(level, impact, new ShockwaveVisualPayload(
             impact.x, impact.y + 2.0, impact.z, tier.itemName, visualR * 0.65f,
             resolved.sparkColor(), resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(),
             true
-        ), visualR + 160.0);
+        ), visualR + 128.0);
 
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, impact.x, impact.y + 1.5, impact.z, 10, 5.5, 3.0, 5.5, 0.0);
         level.sendParticles(ParticleTypes.END_ROD, impact.x, impact.y + 2.5, impact.z, 84, 5.0, 6.0, 5.0, 0.78);
@@ -738,7 +799,7 @@ public final class AuraServerHandler {
         ));
 
         player.sendOverlayMessage(Component.literal(String.format(
-            "MAT TROI [I] NO! DMG: %.0f | BK: %.0fm (d=%.0f)", totalDmg, craterRadius, craterRadius * 2.0
+            "MAT TROI [I] NO! DMG: %.0f | Ho: %.0fm (d=%.0f)", totalDmg, craterRadius, craterRadius * 2.0
         )));
     }
 
@@ -781,7 +842,13 @@ public final class AuraServerHandler {
                         mpos.set(bx, c.curY, bz);
                         lastChunkLoaded = level.isLoaded(mpos);
                     }
-                    if (lastChunkLoaded) {
+                    if (!lastChunkLoaded) {
+                        // Bo qua ca doan chunk chua tai theo truc Z de giam lag khi no r=200
+                        int maxDzInChunk = ((chZ + 1) << 4) - 1 - c.cz;
+                        if (maxDzInChunk > c.curDz) {
+                            c.curDz = Math.min(c.zLim, maxDzInChunk);
+                        }
+                    } else {
                         mpos.set(bx, c.curY, bz);
                         BlockState st = level.getBlockState(mpos);
                         if (!st.isAir() && st.getDestroySpeed(level, mpos) >= 0.0f) {
@@ -794,12 +861,326 @@ public final class AuraServerHandler {
                 c.hasMore = c.stepNext();
             }
 
-            if (c.ticksAlive % 12 == 0 && c.ticksAlive <= 144) {
+            if (c.ticksAlive % 8 == 0 && c.ticksAlive <= 120) {
                 Vec3 center = new Vec3(c.cx + 0.5, c.cy + 0.5, c.cz + 0.5);
                 float waveR = (float) Math.min(220.0, c.maxRi * (0.95 + c.ticksAlive * 0.025));
                 broadcastVisualAt(level, center, new ShockwaveVisualPayload(
                     center.x, center.y, center.z, c.tierId, waveR,
                     c.colors.coreColor(), c.colors.bodyColor(), c.colors.edgeColor(), c.colors.sparkColor(),
                     true
-                ), waveR + 160.0);
-                level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 3.6f, 0.4
+                ), waveR + 128.0);
+                level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 3.6f, 0.46f);
+                if (c.ticksAlive % 16 == 0) {
+                    level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 3.2f, 0.52f);
+                }
+                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y + 1.5, center.z, 3, c.maxRi * 0.20, c.maxRi * 0.10, c.maxRi * 0.20, 0.0);
+                level.sendParticles(ParticleTypes.LARGE_SMOKE, center.x, center.y + 2.5, center.z, 24, c.maxRi * 0.25, 3.5, c.maxRi * 0.25, 0.18);
+            }
+
+            if (!c.hasMore) {
+                it.remove();
+            }
+        }
+    }
+
+    private static void broadcastVisual(ServerLevel level, ServerPlayer origin, ShockwaveVisualPayload payload, double range) {
+        ServerPlayNetworking.send(origin, payload);
+        for (ServerPlayer nearby : PlayerLookup.around(level, origin.position(), range)) {
+            if (nearby != origin) {
+                ServerPlayNetworking.send(nearby, payload);
+            }
+        }
+    }
+
+    private static void broadcastVisualAt(ServerLevel level, Vec3 pos, ShockwaveVisualPayload payload, double range) {
+        for (ServerPlayer nearby : PlayerLookup.around(level, pos, range)) {
+            ServerPlayNetworking.send(nearby, payload);
+        }
+    }
+
+    private static void applyModifiers(ServerPlayer player, AuraTier tier, double attackDamage) {
+        setModifier(player.getAttribute(Attributes.MAX_HEALTH), HEALTH_MOD, tier.bonusHealth, AttributeModifier.Operation.ADD_VALUE);
+        setModifier(player.getAttribute(Attributes.ARMOR), ARMOR_MOD, tier.bonusArmor, AttributeModifier.Operation.ADD_VALUE);
+        setModifier(player.getAttribute(Attributes.ATTACK_DAMAGE), DAMAGE_MOD, attackDamage, AttributeModifier.Operation.ADD_VALUE);
+        removeModifier(player.getAttribute(Attributes.MOVEMENT_SPEED), SPEED_MOD);
+        setModifier(player.getAttribute(Attributes.KNOCKBACK_RESISTANCE), KB_RES_MOD, tier.knockbackResistance, AttributeModifier.Operation.ADD_VALUE);
+    }
+
+    private static void removeModifiers(ServerPlayer player) {
+        removeModifier(player.getAttribute(Attributes.MAX_HEALTH), HEALTH_MOD);
+        removeModifier(player.getAttribute(Attributes.ARMOR), ARMOR_MOD);
+        removeModifier(player.getAttribute(Attributes.ATTACK_DAMAGE), DAMAGE_MOD);
+        removeModifier(player.getAttribute(Attributes.MOVEMENT_SPEED), SPEED_MOD);
+        removeModifier(player.getAttribute(Attributes.KNOCKBACK_RESISTANCE), KB_RES_MOD);
+        if (player.getHealth() > player.getMaxHealth()) {
+            player.setHealth(player.getMaxHealth());
+        }
+    }
+
+    private static void setModifier(AttributeInstance attr, Identifier id, double value, AttributeModifier.Operation op) {
+        if (attr == null) return;
+        AttributeModifier existing = attr.getModifier(id);
+        if (existing == null || Math.abs(existing.amount() - value) > 0.001) {
+            attr.removeModifier(id);
+            attr.addTransientModifier(new AttributeModifier(id, value, op));
+        }
+    }
+
+    private static void removeModifier(AttributeInstance attr, Identifier id) {
+        if (attr != null) attr.removeModifier(id);
+    }
+
+    private static void grantFlight(ServerPlayer player, float targetFlySpeed) {
+        if (player.isCreative() || player.isSpectator()) return;
+        boolean changed = false;
+        if (!player.getAbilities().mayfly) {
+            player.getAbilities().mayfly = true;
+            changed = true;
+        }
+        if (Math.abs(player.getAbilities().getFlyingSpeed() - targetFlySpeed) > 0.001f) {
+            player.getAbilities().setFlyingSpeed(targetFlySpeed);
+            changed = true;
+        }
+        if (changed) player.onUpdateAbilities();
+    }
+
+    private static void restoreFlight(ServerPlayer player) {
+        if (player.isCreative() || player.isSpectator()) return;
+        boolean changed = false;
+        if (player.getAbilities().mayfly || player.getAbilities().flying) {
+            player.getAbilities().mayfly = false;
+            player.getAbilities().flying = false;
+            changed = true;
+        }
+        if (Math.abs(player.getAbilities().getFlyingSpeed() - DEFAULT_FLY_SPEED) > 0.0005f) {
+            player.getAbilities().setFlyingSpeed(DEFAULT_FLY_SPEED);
+            changed = true;
+        }
+        if (changed) player.onUpdateAbilities();
+    }
+
+    private static void applyTierPassives(ServerPlayer player, AuraTier tier) {
+        if (player.tickCount % 20 != 0) return;
+
+        // Tu Aura Dat tro di: Hoi mau (tang dan, Netherite cao nhat)
+        player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 80, tier.regenAmplifier, true, false, true));
+
+        // Tu Aura Sat tro di: Dao nhanh, De khang, Chay nhanh
+        if (tier.hasteAmplifier >= 0) {
+            player.addEffect(new MobEffectInstance(MobEffects.HASTE, 80, tier.hasteAmplifier, true, false, true));
+        }
+        if (tier.resistanceAmplifier >= 0) {
+            player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 80, tier.resistanceAmplifier, true, false, true));
+        }
+        if (tier.speedAmplifier >= 0) {
+            player.addEffect(new MobEffectInstance(MobEffects.SPEED, 80, tier.speedAmplifier, true, false, true));
+        }
+        if (tier.fireResistant) {
+            player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 80, 0, true, false, true));
+        }
+    }
+
+    private static void applyBarrier(ServerPlayer player, AuraTier tier) {
+        double r = tier.barrierRadius;
+        AABB box = player.getBoundingBox().inflate(r + 0.6, 2.0, r + 0.6);
+        List<LivingEntity> targets = player.level().getEntitiesOfClass(
+            LivingEntity.class, box,
+            e -> e != player && e.isAlive() && !isFriendlyPet(player, e)
+                && (e instanceof Mob || (e instanceof ServerPlayer other && !player.isAlliedTo(other)))
+        );
+
+        for (LivingEntity target : targets) {
+            double dx = target.getX() - player.getX();
+            double dz = target.getZ() - player.getZ();
+            double dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist >= r) continue;
+
+            double nx = dist < 0.001 ? 1.0 : dx / dist;
+            double nz = dist < 0.001 ? 0.0 : dz / dist;
+            double pushPower = Math.min(0.95, 0.28 + (r - dist) * 0.45);
+
+            Vec3 vel = target.getDeltaMovement();
+            double inward = vel.x * nx + vel.z * nz;
+            double vx = (inward < 0.0 ? vel.x - nx * inward : vel.x) + nx * pushPower;
+            double vz = (inward < 0.0 ? vel.z - nz * inward : vel.z) + nz * pushPower;
+            target.setDeltaMovement(vx, Math.max(vel.y, 0.06), vz);
+            target.hurtMarked = true;
+
+            if (isHostileTarget(player, target)) {
+                if (tier.slowsEnemies) {
+                    target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 35, 1, true, false));
+                }
+                if (tier.ignitesEnemies) {
+                    target.igniteForSeconds(2.5f);
+                }
+            }
+        }
+    }
+
+    private static void smashTerrain(ServerLevel level, ServerPlayer player, AuraTier tier, float chargeRatio) {
+        Vec3 look = player.getLookAngle();
+        double len = Math.sqrt(look.x * look.x + look.y * look.y + look.z * look.z);
+        if (len > 0.0001) look = look.scale(1.0 / len);
+
+        Vec3 center = player.position().add(0.0, 0.9, 0.0).add(look.scale(1.2));
+        double r = Math.min(2.3, 0.85 + tier.rank() * 0.22 + chargeRatio * 0.85);
+        double rY = Math.max(1.15, r * 0.95);
+
+        int minX = (int) Math.floor(center.x - r), maxX = (int) Math.floor(center.x + r);
+        int minY = (int) Math.floor(center.y - rY), maxY = (int) Math.floor(center.y + rY);
+        int minZ = (int) Math.floor(center.z - r), maxZ = (int) Math.floor(center.z + r);
+
+        int broken = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(minX, minY, minZ, maxX, maxY, maxZ)) {
+            if (broken >= MAX_BREAK_PER_TICK) break;
+            double dx = pos.getX() + 0.5 - center.x;
+            double dy = (pos.getY() + 0.5 - center.y) / rY * r;
+            double dz = pos.getZ() + 0.5 - center.z;
+            if (dx * dx + dy * dy + dz * dz > r * r) continue;
+
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || !state.getFluidState().isEmpty() || state.hasBlockEntity()) continue;
+            if (state.getDestroySpeed(level, pos) < 0.0f) continue;
+
+            if (level.destroyBlock(pos, false, player)) {
+                broken++;
+            }
+        }
+
+        if (broken > 0 && player.tickCount % 5 == 0) {
+            level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.9f, 0.72f + chargeRatio * 0.3f);
+            level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y, center.z, 1, 0.35, 0.35, 0.35, 0.04);
+        }
+    }
+
+    public static void triggerShockwave(ServerPlayer player) {
+        triggerShockwave(player, AuraAttachments.get(player).shockwaveHoldTicks());
+    }
+
+    public static void triggerShockwave(ServerPlayer player, int holdTicks) {
+        AuraData data = AuraAttachments.get(player);
+        Optional<AuraTier> tierOpt = data.tier();
+        if (tierOpt.isEmpty()) {
+            if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            }
+            player.sendOverlayMessage(Component.translatable("message.kiaura.no_aura"));
+            return;
+        }
+        AuraTier tier = tierOpt.get();
+        if (!data.manaFlightActive()) {
+            AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            player.sendOverlayMessage(Component.literal("§cGong [F] len 100% Mana de mo khoa Bay & Ky nang!"));
+            return;
+        }
+        if (data.chargeTicks() < tier.minShockwaveMana()) {
+            AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            player.sendOverlayMessage(Component.literal("§cKhong du Mana! Can >= 25% Mana de dung [G]."));
+            return;
+        }
+        if (data.cooldownTicks() > 0) {
+            if (data.shockwaveCharging() || data.shockwaveHoldTicks() > 0) {
+                AuraAttachments.set(player, data.withShockwaveCharge(false, 0));
+            }
+            player.sendOverlayMessage(Component.translatable("message.kiaura.cooldown", data.cooldownTicks() / 20.0f));
+            return;
+        }
+
+        int clampedHold = Math.max(0, Math.min(AuraTier.MAX_SHOCKWAVE_HOLD_TICKS, holdTicks));
+        float holdRatio = (float) clampedHold / (float) AuraTier.MAX_SHOCKWAVE_HOLD_TICKS;
+        int steps = data.chargeSteps();
+
+        int manaCost = Math.min(data.chargeTicks(), tier.shockwaveManaCost(holdRatio));
+        int remainMana = Math.max(0, data.chargeTicks() - manaCost);
+        boolean stillActive = remainMana > 0;
+
+        float baseDamage = tier.shockwaveDamage + (tier.chargeBurstDamage - tier.shockwaveDamage) * holdRatio;
+        float totalDamage = baseDamage + steps * tier.chargeDamageStep;
+        double radius = tier.shockwaveRadius * (1.0 + holdRatio * 0.35);
+
+        AuraAttachments.set(player, data.startCooldown(tier).withManaState(remainMana, 0, stillActive));
+
+        if (!(player.level() instanceof ServerLevel level)) return;
+        Vec3 center = player.position().add(0.0, 0.9, 0.0);
+
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS,
+            1.9f + tier.rank() * 0.35f + holdRatio * 0.5f, 0.56f - holdRatio * 0.08f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS,
+            1.7f + holdRatio * 0.6f, 0.55f + tier.rank() * 0.08f);
+        level.playSound(null, center.x, center.y, center.z, SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS,
+            1.6f + tier.rank() * 0.25f + holdRatio * 0.65f, 0.62f);
+
+        AABB area = player.getBoundingBox().inflate(radius);
+        List<LivingEntity> targets = level.getEntitiesOfClass(
+            LivingEntity.class, area,
+            e -> e != player && e.isAlive() && !isFriendlyPet(player, e) && e.position().distanceTo(center) <= radius
+        );
+
+        DamageSource source = level.damageSources().playerAttack(player);
+        for (LivingEntity target : targets) {
+            double dist = target.position().distanceTo(center);
+            target.hurtServer(level, source, totalDamage);
+
+            Vec3 dir = target.position().subtract(center);
+            if (dir.lengthSqr() < 0.0001) dir = new Vec3(0, 1, 0);
+            Vec3 horizontal = new Vec3(dir.x, 0, dir.z);
+            if (horizontal.lengthSqr() > 0.0001) horizontal = horizontal.normalize();
+            double impulse = (2.1 + tier.rank() * 0.85 + holdRatio * 0.85)
+                * Math.max(0.45, 1.0 - (dist / radius) * 0.42);
+            target.push(horizontal.x * impulse, 0.85 + tier.rank() * 0.22 + holdRatio * 0.3, horizontal.z * impulse);
+            target.hurtMarked = true;
+
+            if (tier.slowsEnemies) {
+                target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 80, 2));
+            }
+            if (tier.ignitesEnemies) {
+                target.igniteForSeconds(5.0f);
+            }
+        }
+
+        AuraColors resolved = data.resolvedColors(tier);
+        DustParticleOptions coreDust = new DustParticleOptions(resolved.coreColor(), 2.0f);
+        DustParticleOptions bodyDust = new DustParticleOptions(resolved.bodyColor(), 2.6f);
+        DustParticleOptions sparkDust = new DustParticleOptions(resolved.sparkColor(), 1.6f);
+        int ringPoints = 56 + tier.rank() * 22 + Math.round(holdRatio * 28.0f);
+        for (int i = 0; i < ringPoints; i++) {
+            double angle = (2.0 * Math.PI * i) / ringPoints;
+            double speed = 0.82 + tier.rank() * 0.28 + holdRatio * 0.38;
+            level.sendParticles(bodyDust, center.x, center.y, center.z, 0, Math.cos(angle) * speed, 0.05, Math.sin(angle) * speed, 1.0);
+            if (i % 2 == 0) {
+                level.sendParticles(coreDust, center.x + Math.cos(angle) * 1.4, center.y, center.z + Math.sin(angle) * 1.4, 1, 0.15, 0.35, 0.15, 0.08);
+            }
+            if (holdRatio > 0.25f && i % 3 == 0) {
+                level.sendParticles(sparkDust, center.x + Math.cos(angle) * 1.8, center.y + 0.5, center.z + Math.sin(angle) * 1.8, 1, 0.2, 0.5, 0.2, 0.12);
+            }
+        }
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y, center.z, 1, 0, 0, 0, 0);
+        level.sendParticles(ParticleTypes.END_ROD, center.x, center.y, center.z, 36 + Math.round(holdRatio * 28.0f), 0.8, 1.2, 0.8, 0.42);
+
+        broadcastVisual(level, player, new ShockwaveVisualPayload(
+            center.x, player.getY() + 0.15, center.z, tier.itemName, (float) radius,
+            resolved.coreColor(), resolved.bodyColor(), resolved.edgeColor(), resolved.sparkColor(),
+            true
+        ), radius + 56.0);
+
+        int remainPct = Math.round(((float) remainMana / Math.max(1, tier.maxChargeTicks)) * 100.0f);
+        player.sendOverlayMessage(Component.literal(String.format(
+            "§eXung Kich [G]! %.0fm | §bCon %d%% Mana", radius, remainPct
+        )));
+    }
+
+    private static boolean isHostileTarget(ServerPlayer owner, LivingEntity entity) {
+        if (entity instanceof Enemy) return true;
+        return entity.getLastHurtByMob() == owner && !isFriendlyPet(owner, entity);
+    }
+
+    private static boolean isFriendlyPet(ServerPlayer owner, LivingEntity entity) {
+        if (entity instanceof OwnableEntity ownable) {
+            EntityReference<LivingEntity> ownerRef = ownable.getOwnerReference();
+            if (ownerRef != null && owner.getUUID().equals(ownerRef.getUUID())) {
+                return true;
+            }
+        }
+        return entity instanceof ServerPlayer other && owner.isAlliedTo(other);
+    }
+}
