@@ -2,6 +2,7 @@ package com.biznpp.kiaura.client;
 
 import com.biznpp.kiaura.AuraActionPayload;
 import com.biznpp.kiaura.AuraColors;
+import com.biznpp.kiaura.AuraData;
 import com.biznpp.kiaura.AuraSyncPayload;
 import com.biznpp.kiaura.ComboShockwavePayload;
 import com.biznpp.kiaura.KiAuraMod;
@@ -16,6 +17,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import org.lwjgl.glfw.GLFW;
 
@@ -31,6 +33,10 @@ public class KiAuraClient implements ClientModInitializer {
     private static boolean prevSphere = false;
     private static float clientShockCharge = 0.0f;
     private static float clientSphereCharge = 0.0f;
+    private static float clientSphereHoldTicks = 0.0f;
+    private static float lastReleasedOrbRadius = 0.0f;
+    private static int cameraFollowTicks = 0;
+    private static CameraType savedCameraType = null;
     private static boolean wasInWorld = false;
 
     @Override
@@ -56,10 +62,10 @@ public class KiAuraClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(ComboShockwavePayload.TYPE, (pkt, ctx) ->
                 ctx.client().execute(() -> ClientAuraState.addComboBurst(pkt)));
 
-        // HUD overlay (Fabric 26.1.2)
+        // HUD overlay
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, KiAuraMod.id("aura_hud"), AuraHudOverlay::render);
 
-        // 3D world rendering (Fabric 26.1.2)
+        // 3D world rendering
         LevelRenderEvents.COLLECT_SUBMITS.register(AuraRenderLayer::renderWorldAuras);
         LevelRenderEvents.COLLECT_SUBMITS.register(ShockwaveRenderer::render);
 
@@ -76,6 +82,29 @@ public class KiAuraClient implements ClientModInitializer {
             wasInWorld = true;
             ClientAuraState.tick();
 
+            AuraData local = ClientAuraState.get(mc.player.getUUID());
+            boolean hasAura = local != null && local.equippedTier != null;
+
+            // Cập nhật camera zoom lùi khi tụ [I] hoặc theo dõi quả cầu vừa ném
+            if (prevSphere && hasAura) {
+                float orbR = local.equippedTier.computeLightSphereOrbRadius(
+                        Math.max(clientSphereHoldTicks, local.lightSphereHoldTicks));
+                ClientAuraState.updateLightSphereCamera(true, orbR);
+            } else if (cameraFollowTicks > 0) {
+                cameraFollowTicks--;
+                ClientAuraState.updateLightSphereCamera(true, Math.min(8.5f, lastReleasedOrbRadius * 0.75f));
+                if (cameraFollowTicks == 0 && savedCameraType != null) {
+                    mc.options.setCameraType(savedCameraType);
+                    savedCameraType = null;
+                }
+            } else {
+                ClientAuraState.updateLightSphereCamera(false, 0.0f);
+                if (savedCameraType != null) {
+                    mc.options.setCameraType(savedCameraType);
+                    savedCameraType = null;
+                }
+            }
+
             while (keyOpenMenu.consumeClick()) {
                 if (mc.screen instanceof AuraSlotScreen) {
                     mc.setScreen(null);
@@ -85,12 +114,11 @@ public class KiAuraClient implements ClientModInitializer {
             }
 
             if (mc.screen != null) {
-                // Tránh kẹt trạng thái gồng nếu mở menu hoặc chat giữa chừng
-                releaseAllIfHeld();
+                releaseAllIfHeld(mc);
                 return;
             }
 
-            // [B] Bật/tắt rào chắn đẩy quái (từ bậc Sắt trở lên)
+            // [B] Bật/tắt rào chắn (từ bậc Sắt trở lên)
             while (keyToggleBarrier.consumeClick()) {
                 ClientPlayNetworking.send(new AuraActionPayload(
                         AuraActionPayload.ACTION_TOGGLE_BARRIER, -1, AuraColors.defaultColors()));
@@ -118,22 +146,40 @@ public class KiAuraClient implements ClientModInitializer {
             }
             prevShock = shockDown;
 
-            // [I] Quả cầu Mặt Trời mini giữ/thả
+            // [I] Quả cầu Mặt Trời mini: tự sang góc nhìn thứ 3 & phóng quả cầu bay khi thả
             boolean sphereDown = keyLightSphere.isDown();
             if (sphereDown && !prevSphere) {
                 clientSphereCharge = 0.0f;
+                clientSphereHoldTicks = 0.0f;
+                if (hasAura && local.lightSphereCooldown <= 0) {
+                    cameraFollowTicks = 0;
+                    if (mc.options.getCameraType() == CameraType.FIRST_PERSON) {
+                        savedCameraType = CameraType.FIRST_PERSON;
+                        mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    }
+                    local.chargingLightSphere = true;
+                    local.lightSphereHoldTicks = 0;
+                }
                 ClientPlayNetworking.send(new LightSpherePayload(false, 0.0f));
             } else if (sphereDown) {
+                clientSphereHoldTicks++;
                 clientSphereCharge = Math.min(1.0f, clientSphereCharge + 1.0f / 360.0f);
             } else if (prevSphere) {
+                if (hasAura && local.lightSphereCooldown <= 0) {
+                    float held = Math.max(clientSphereHoldTicks, local.lightSphereHoldTicks);
+                    lastReleasedOrbRadius = local.equippedTier.computeLightSphereOrbRadius(held);
+                    ClientAuraState.launchLocalSphere(mc.player, local.equippedTier, held);
+                    cameraFollowTicks = 28; // Giữ góc nhìn ~1,4s để nhìn rõ đường bay quả cầu
+                }
                 ClientPlayNetworking.send(new LightSpherePayload(true, clientSphereCharge));
                 clientSphereCharge = 0.0f;
+                clientSphereHoldTicks = 0.0f;
             }
             prevSphere = sphereDown;
         });
     }
 
-    private static void releaseAllIfHeld() {
+    private static void releaseAllIfHeld(net.minecraft.client.Minecraft mc) {
         if (prevKi) {
             prevKi = false;
             ClientPlayNetworking.send(new AuraActionPayload(
@@ -146,8 +192,14 @@ public class KiAuraClient implements ClientModInitializer {
         }
         if (prevSphere) {
             prevSphere = false;
+            AuraData local = mc.player != null ? ClientAuraState.get(mc.player.getUUID()) : null;
+            if (local != null && local.equippedTier != null && local.lightSphereCooldown <= 0) {
+                float held = Math.max(clientSphereHoldTicks, local.lightSphereHoldTicks);
+                ClientAuraState.launchLocalSphere(mc.player, local.equippedTier, held);
+            }
             ClientPlayNetworking.send(new LightSpherePayload(true, clientSphereCharge));
             clientSphereCharge = 0.0f;
+            clientSphereHoldTicks = 0.0f;
         }
     }
 
@@ -157,5 +209,9 @@ public class KiAuraClient implements ClientModInitializer {
         prevSphere = false;
         clientShockCharge = 0.0f;
         clientSphereCharge = 0.0f;
+        clientSphereHoldTicks = 0.0f;
+        lastReleasedOrbRadius = 0.0f;
+        cameraFollowTicks = 0;
+        savedCameraType = null;
     }
 }
