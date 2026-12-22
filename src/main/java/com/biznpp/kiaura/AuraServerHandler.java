@@ -715,7 +715,7 @@ public final class AuraServerHandler {
                     lvl.playSound(null, player.blockPosition(), SoundEvents.BLAZE_SHOOT,
                             SoundSource.PLAYERS, 0.85f + r * 0.80f, 0.55f + r * 0.45f);
                     if (r >= 0.45f && player.tickCount % 24 == 0) {
-                        lvl.playSound(null, player.blockPosition(), SoundEvents.TRIDENT_THUNDER,
+                        lvl.playSound(null, player.blockPosition(), SoundEvents.TRIDENT_THUNDER.value(),
                                 SoundSource.PLAYERS, 0.90f + r * 0.90f, 0.65f);
                     }
                 }
