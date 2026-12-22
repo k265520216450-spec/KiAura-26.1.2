@@ -11,6 +11,7 @@ public record AuraActionPayload(int actionType, int tierOrdinal, AuraColors colo
     public static final int ACTION_SET_COLORS = 2;
     public static final int ACTION_KI_START = 3;
     public static final int ACTION_KI_STOP = 4;
+    public static final int ACTION_TOGGLE_BARRIER = 5;
 
     public static final Type<AuraActionPayload> TYPE =
             new Type<>(Identifier.fromNamespaceAndPath(KiAuraMod.MOD_ID, "aura_action"));
@@ -19,7 +20,8 @@ public record AuraActionPayload(int actionType, int tierOrdinal, AuraColors colo
             (buf, p) -> {
                 buf.writeVarInt(p.actionType);
                 buf.writeVarInt(p.tierOrdinal);
-                p.colors.write(buf);
+                AuraColors safeColors = p.colors != null ? p.colors : AuraColors.defaultColors();
+                safeColors.write(buf);
             },
             buf -> new AuraActionPayload(buf.readVarInt(), buf.readVarInt(), AuraColors.read(buf))
     );
