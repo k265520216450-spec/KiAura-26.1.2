@@ -36,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
 
 public final class AuraServerHandler {
     private static final Identifier HP_MOD_ID = Identifier.fromNamespaceAndPath(KiAuraMod.MOD_ID, "aura_hp");
@@ -51,7 +52,11 @@ public final class AuraServerHandler {
     private static final int CRATER_SET_BLOCK_FLAGS =
             Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
+    private static final int MAX_FLYING_ORBS = 12;
+    private static final int MAX_ORB_AGE_TICKS = 160;
+
     private static final List<PendingCrater> PENDING_CRATERS = new ArrayList<>();
+    private static final List<FlyingOrb> FLYING_ORBS = new ArrayList<>();
     private static int lastCraterTick = -1;
 
     private AuraServerHandler() {}
@@ -124,6 +129,48 @@ public final class AuraServerHandler {
         }
     }
 
+    private static final class FlyingOrb {
+        final UUID ownerId;
+        final ResourceKey<Level> dimension;
+        Vec3 pos;
+        final Vec3 dir;
+        final double speed;
+        final double maxDistance;
+        final double damage;
+        final double radius;
+        final double craterRadius;
+        final double seconds;
+        final float ratio;
+        final boolean isCombo;
+        final AuraColors colors;
+        final boolean slowsEnemies;
+        final boolean ignitesEnemies;
+        int ageTicks = 0;
+        double distanceTraveled = 0.0;
+
+        FlyingOrb(UUID ownerId, ResourceKey<Level> dimension,
+                  Vec3 pos, Vec3 dir, double speed, double maxDistance,
+                  double damage, double radius, double craterRadius,
+                  double seconds, float ratio, boolean isCombo,
+                  AuraColors colors, boolean slowsEnemies, boolean ignitesEnemies) {
+            this.ownerId = ownerId;
+            this.dimension = dimension;
+            this.pos = pos;
+            this.dir = dir;
+            this.speed = speed;
+            this.maxDistance = maxDistance;
+            this.damage = damage;
+            this.radius = radius;
+            this.craterRadius = craterRadius;
+            this.seconds = seconds;
+            this.ratio = ratio;
+            this.isCombo = isCombo;
+            this.colors = colors;
+            this.slowsEnemies = slowsEnemies;
+            this.ignitesEnemies = ignitesEnemies;
+        }
+    }
+
     public static AuraData getData(ServerPlayer player) {
         return ((AuraSlotHolder) player).kiaura$getAuraData();
     }
@@ -158,9 +205,8 @@ public final class AuraServerHandler {
                 player.sendOverlayMessage(Component.literal("Đã tháo Hào Quang."));
             }
             case AuraActionPayload.ACTION_SET_COLORS -> {
-                if (payload.colors() != null) {
-                    data.colors.copyFrom(payload.colors());
-                }
+                // Khóa màu mặc định theo từng bậc Aura, bỏ qua màu client gửi lên
+                data.resetColorsToTier();
             }
             case AuraActionPayload.ACTION_KI_START -> {
                 if (data.equippedTier != null) {
@@ -237,7 +283,6 @@ public final class AuraServerHandler {
             return;
         }
 
-        if (!data.chargingShockwave && data.shockwaveCooldown > 0) return;
         if (data.shockwaveCooldown > 0) return;
 
         float ratio = Math.max(data.shockwaveHoldRatio(), Math.max(0.0f, Math.min(1.0f, payload.chargeRatio())));
@@ -282,12 +327,22 @@ public final class AuraServerHandler {
             }
         }
 
+        // Âm thanh đa lớp theo độ gồng [G] và trạng thái Combo
+        float vol = (isCombo ? 2.4f : 1.6f) + ratio * 1.4f;
+        float pitch = Math.max(0.45f, 1.05f - ratio * 0.45f);
         level.playSound(null, origin.x, origin.y, origin.z,
-                isCombo ? SoundEvents.WARDEN_SONIC_BOOM : SoundEvents.GENERIC_EXPLODE.value(),
-                SoundSource.PLAYERS, 1.6f, isCombo ? 0.72f : 0.95f);
-        if (isCombo) {
+                SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, vol, pitch);
+        level.playSound(null, origin.x, origin.y, origin.z,
+                SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS,
+                (isCombo ? 2.2f : 1.4f) + ratio * 1.1f, Math.max(0.48f, 0.90f - ratio * 0.30f));
+        if (ratio >= 0.45f || isCombo) {
             level.playSound(null, origin.x, origin.y, origin.z,
-                    SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS, 1.3f, 0.70f);
+                    SoundEvents.TRIDENT_THUNDER, SoundSource.PLAYERS,
+                    1.5f + ratio * 1.2f, Math.max(0.50f, 0.85f - ratio * 0.28f));
+        }
+        if (ratio >= 0.70f || isCombo) {
+            level.playSound(null, origin.x, origin.y, origin.z,
+                    SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.8f + ratio * 0.8f, 0.55f);
         }
 
         DustParticleOptions bodyDust = new DustParticleOptions(data.colors.bodyRgb, 2.4f);
@@ -353,6 +408,7 @@ public final class AuraServerHandler {
         if (data.lightSphereCooldown > 0) return;
 
         int holdTicks = Math.max(0, data.lightSphereHoldTicks);
+        float ratio = Math.max(0.30f, Math.min(1.0f, Math.max(data.lightSphereRadiusRatio(), payload.chargeRatio())));
         double seconds = holdTicks / 20.0;
         boolean isCombo = data.chargingKi || data.comboWindowTicks > 0;
 
@@ -360,29 +416,118 @@ public final class AuraServerHandler {
         data.lightSphereHoldTicks = 0;
         data.lightSphereCharge = 0.0f;
         data.lightSphereCooldown = tier.lightSphereCooldownTicks;
-
-        ServerLevel level = player.level();
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getLookAngle().normalize();
-
-        double aimDist = 28.0 + Math.min(82.0, seconds * 5.0);
-        BlockHitResult hit = level.clip(new ClipContext(
-                eye, eye.add(look.scale(aimDist)),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        Vec3 impact;
-        if (hit.getType() == HitResult.Type.BLOCK) {
-            impact = hit.getLocation();
-        } else {
-            Vec3 horiz = new Vec3(look.x, 0.0, look.z);
-            if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
-            else horiz = new Vec3(1.0, 0.0, 0.0);
-            impact = player.position().add(horiz.scale(Math.min(58.0, 14.0 + seconds * 2.8)));
+        if (isCombo) {
+            data.comboWindowTicks = 0;
         }
 
         // Sát thương khóa cứng theo bậc (Netherite tối đa 500) & bán kính nổ/sóng phình dần (Netherite max 100)
         double damage = tier.computeLightSphereDamage(holdTicks, isCombo);
         double radius = tier.computeLightSphereRadius(holdTicks, isCombo);
         double craterRadius = Math.min(MAX_CARVE_RADIUS, Math.max(3.5, radius * 0.50));
+
+        ServerLevel level = player.level();
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getLookAngle().normalize();
+
+        // Tránh spawn quả cầu xuyên qua tường khi đứng sát mặt block
+        double spawnOffset = 1.8;
+        BlockHitResult frontHit = level.clip(new ClipContext(
+                eye, eye.add(look.scale(spawnOffset)),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+        Vec3 start = frontHit.getType() == HitResult.Type.BLOCK
+                ? eye.add(look.scale(Math.max(0.25, frontHit.getLocation().distanceTo(eye) - 0.35)))
+                : eye.add(look.scale(spawnOffset));
+
+        double speed = 1.25 + 0.65 * ratio;
+        double maxDist = 36.0 + Math.min(74.0, seconds * 5.0);
+
+        if (FLYING_ORBS.size() >= MAX_FLYING_ORBS) {
+            FLYING_ORBS.remove(0);
+        }
+        FLYING_ORBS.add(new FlyingOrb(
+                player.getUUID(), level.dimension(),
+                start, look, speed, maxDist,
+                damage, radius, craterRadius,
+                seconds, ratio, isCombo,
+                data.colors.copy(), tier.slowsEnemies, tier.ignitesEnemies
+        ));
+
+        level.playSound(null, player.blockPosition(), SoundEvents.BLAZE_SHOOT,
+                SoundSource.PLAYERS, 2.2f, Math.max(0.50f, 0.90f - ratio * 0.30f));
+        level.playSound(null, player.blockPosition(), SoundEvents.FIRECHARGE_USE,
+                SoundSource.PLAYERS, 2.4f, 0.55f);
+
+        player.sendOverlayMessage(Component.literal(String.format(
+                "%sĐã phóng Mặt Trời [I]! ST: %.0f | BK: %.0fm",
+                isCombo ? "COMBO " : "", damage, radius)));
+        syncToTracking(player);
+    }
+
+    public static void tickFlyingOrbs(MinecraftServer server) {
+        if (FLYING_ORBS.isEmpty()) return;
+        Iterator<FlyingOrb> it = FLYING_ORBS.iterator();
+        while (it.hasNext()) {
+            FlyingOrb orb = it.next();
+            if (tickFlyingOrb(server, orb)) {
+                it.remove();
+            }
+        }
+    }
+
+    private static boolean tickFlyingOrb(MinecraftServer server, FlyingOrb orb) {
+        ServerLevel level = server.getLevel(orb.dimension);
+        if (level == null) return true;
+
+        // Chủ đã ngắt kết nối -> hủy gọn quả cầu để tránh NPE ở ClipContext
+        ServerPlayer owner = findOnlinePlayer(server, orb.ownerId);
+        if (owner == null) return true;
+
+        Vec3 next = orb.pos.add(orb.dir.scale(orb.speed));
+        BlockPos nextPos = new BlockPos((int) Math.floor(next.x), (int) Math.floor(next.y), (int) Math.floor(next.z));
+        if (!level.isLoaded(nextPos)) {
+            detonateFlyingOrb(server, level, orb, orb.pos);
+            return true;
+        }
+
+        BlockHitResult hit = level.clip(new ClipContext(
+                orb.pos, next,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
+
+        boolean hitBlock = hit.getType() == HitResult.Type.BLOCK;
+        boolean hitEntity = !level.getEntitiesOfClass(LivingEntity.class,
+                new AABB(orb.pos, next).inflate(1.25),
+                e -> e.isAlive() && e != owner && !isFriendlyPet(owner, e)).isEmpty();
+
+        orb.pos = next;
+        orb.ageTicks++;
+        orb.distanceTraveled += orb.speed;
+
+        // Vệt hạt năng lượng & âm thanh bay
+        DustParticleOptions coreDust = new DustParticleOptions(orb.colors.coreRgb, 2.2f);
+        DustParticleOptions bodyDust = new DustParticleOptions(orb.colors.bodyRgb, 2.8f);
+        level.sendParticles(coreDust, orb.pos.x, orb.pos.y, orb.pos.z, 4, 0.25, 0.25, 0.25, 0.02);
+        level.sendParticles(bodyDust, orb.pos.x, orb.pos.y, orb.pos.z, 4, 0.35, 0.35, 0.35, 0.03);
+        level.sendParticles(ParticleTypes.END_ROD, orb.pos.x, orb.pos.y, orb.pos.z, 6, 0.28, 0.28, 0.28, 0.04);
+        if (orb.ageTicks % 2 == 0) {
+            level.sendParticles(ParticleTypes.EXPLOSION, orb.pos.x, orb.pos.y, orb.pos.z, 1, 0.1, 0.1, 0.1, 0.0);
+        }
+        if (orb.ageTicks % 6 == 0) {
+            level.playSound(null, orb.pos.x, orb.pos.y, orb.pos.z,
+                    SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 1.0f, 0.70f);
+        }
+
+        boolean expired = orb.distanceTraveled >= orb.maxDistance || orb.ageTicks >= MAX_ORB_AGE_TICKS;
+        if (!hitEntity && !hitBlock && !expired) {
+            return false;
+        }
+
+        Vec3 impact = hitBlock ? hit.getLocation() : orb.pos;
+        detonateFlyingOrb(server, level, orb, impact);
+        return true;
+    }
+
+    private static void detonateFlyingOrb(MinecraftServer server, ServerLevel level, FlyingOrb orb, Vec3 impact) {
+        ServerPlayer owner = findOnlinePlayer(server, orb.ownerId);
 
         // Âm thanh đa lớp bùng nổ
         level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4.0f, 0.42f);
@@ -392,31 +537,34 @@ public final class AuraServerHandler {
         level.playSound(null, impact.x, impact.y, impact.z, SoundEvents.FIRECHARGE_USE, SoundSource.PLAYERS, 3.2f, 0.40f);
 
         // Sát thương & đẩy lùi diện rộng (lên tới bán kính 100 cho Netherite)
-        DamageSource source = level.damageSources().playerAttack(player);
+        DamageSource source = owner != null
+                ? level.damageSources().playerAttack(owner)
+                : level.damageSources().magic();
+        double radius = orb.radius;
         AABB box = new AABB(
                 impact.x - radius, impact.y - radius, impact.z - radius,
                 impact.x + radius, impact.y + radius, impact.z + radius
         );
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != player && e.isAlive() && !isFriendlyPet(player, e))) {
+                e -> e.isAlive() && e != owner && (owner == null || !isFriendlyPet(owner, e)))) {
             double dist = target.position().distanceTo(impact);
             if (dist > radius) continue;
 
             double falloff = Math.max(0.45, 1.0 - dist / (radius + 2.0));
-            target.hurtServer(level, source, (float) (damage * falloff));
+            target.hurtServer(level, source, (float) (orb.damage * falloff));
 
             Vec3 dir = target.position().subtract(impact);
             Vec3 horiz = new Vec3(dir.x, 0.0, dir.z);
             if (horiz.lengthSqr() > 0.0001) horiz = horiz.normalize();
             else horiz = new Vec3(0.0, 0.0, 1.0);
-            double impulse = (2.4 + Math.min(4.0, seconds * 0.28)) * Math.max(0.45, 1.0 - (dist / radius) * 0.45);
-            target.push(horiz.x * impulse, 0.95 + Math.min(1.4, seconds * 0.12), horiz.z * impulse);
+            double impulse = (2.4 + Math.min(4.0, orb.seconds * 0.28)) * Math.max(0.45, 1.0 - (dist / radius) * 0.45);
+            target.push(horiz.x * impulse, 0.95 + Math.min(1.4, orb.seconds * 0.12), horiz.z * impulse);
             target.hurtMarked = true;
 
-            if (tier.slowsEnemies) {
+            if (orb.slowsEnemies) {
                 target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 100, 3));
             }
-            if (tier.ignitesEnemies || seconds >= 4.0) {
+            if (orb.ignitesEnemies || orb.seconds >= 4.0) {
                 target.igniteForSeconds(6.0f);
             }
         }
@@ -426,12 +574,12 @@ public final class AuraServerHandler {
         level.sendParticles(ParticleTypes.END_ROD, impact.x, impact.y + 2.0, impact.z, 64, 4.0, 5.0, 4.0, 0.65);
         level.sendParticles(ParticleTypes.LARGE_SMOKE, impact.x, impact.y + 1.8, impact.z, 48, 4.5, 2.8, 4.5, 0.22);
 
-        DustParticleOptions coreDust = new DustParticleOptions(data.colors.coreRgb, 3.0f);
-        DustParticleOptions bodyDust = new DustParticleOptions(data.colors.bodyRgb, 3.4f);
+        DustParticleOptions coreDust = new DustParticleOptions(orb.colors.coreRgb, 3.0f);
+        DustParticleOptions bodyDust = new DustParticleOptions(orb.colors.bodyRgb, 3.4f);
         int pts = 72;
         for (int i = 0; i < pts; i++) {
             double ang = (2.0 * Math.PI * i) / pts;
-            double spd = 1.25 + Math.min(2.2, seconds * 0.16);
+            double spd = 1.25 + Math.min(2.2, orb.seconds * 0.16);
             level.sendParticles(i % 2 == 0 ? coreDust : bodyDust,
                     impact.x, impact.y + 1.0, impact.z, 0, Math.cos(ang) * spd, 0.14, Math.sin(ang) * spd, 1.0);
         }
@@ -440,50 +588,50 @@ public final class AuraServerHandler {
         int cx = (int) Math.floor(impact.x);
         int cy = (int) Math.floor(impact.y);
         int cz = (int) Math.floor(impact.z);
-        double instantR = Math.min(9.0, craterRadius);
+        double instantR = Math.min(9.0, orb.craterRadius);
         carveInstantSphere(level, cx, cy, cz, instantR);
 
-        if (craterRadius > instantR + 0.5) {
+        if (orb.craterRadius > instantR + 0.5) {
             if (PENDING_CRATERS.size() >= MAX_PENDING_CRATERS) {
                 PENDING_CRATERS.remove(0);
             }
             PENDING_CRATERS.add(new PendingCrater(
                     level.dimension(), cx, cy, cz,
                     level.getMinY(), level.getMaxY() - 1,
-                    craterRadius, instantR, data.colors.copy()
+                    orb.craterRadius, instantR, orb.colors.copy()
             ));
         }
 
         // Sóng xung kích kép + rung màn hình
         double broadcastRange = Math.max(128.0, radius * 2.5);
-        float shake = (float) Math.min(2.0, (0.85 + 1.05 * Math.min(1.0, seconds / 10.0)) * (isCombo ? 1.2 : 1.0));
+        float shake = (float) Math.min(2.0, (0.85 + 1.05 * Math.min(1.0, orb.seconds / 10.0)) * (orb.isCombo ? 1.2 : 1.0));
         int waveDuration = (int) Math.min(70, 32 + radius * 0.35);
 
         broadcastToNearby(level, impact, broadcastRange, new ShockwaveVisualPayload(
                 impact.x, impact.y + 0.25, impact.z,
                 (float) radius, shake, waveDuration,
-                data.colors.coreRgb, data.colors.bodyRgb, true
+                orb.colors.coreRgb, orb.colors.bodyRgb, true
         ));
         broadcastToNearby(level, impact, broadcastRange, new ShockwaveVisualPayload(
                 impact.x, impact.y + 1.6, impact.z,
                 (float) (radius * 0.68), shake * 0.7f, Math.max(24, waveDuration - 8),
-                data.colors.lightningRgb, data.colors.rimRgb, true
+                orb.colors.lightningRgb, orb.colors.rimRgb, true
         ));
 
-        if (isCombo) {
-            data.comboWindowTicks = 0;
+        if (orb.isCombo) {
             broadcastComboToNearby(level, impact, broadcastRange, new ComboShockwavePayload(
                     impact.x, impact.y + 0.8, impact.z,
                     (float) Math.min(AuraTier.MAX_LIGHT_SPHERE_RADIUS * 1.15, radius * 1.12),
                     Math.min(2.0f, shake * 1.1f),
-                    data.colors.coreRgb, data.colors.lightningRgb
+                    orb.colors.coreRgb, orb.colors.lightningRgb
             ));
         }
 
-        player.sendOverlayMessage(Component.literal(String.format(
-                "%sMẶT TRỜI [I] NỔ! ST: %.0f | BK: %.0fm | Hố: d≈%.0fm",
-                isCombo ? "COMBO " : "", damage, radius, craterRadius * 2.0)));
-        syncToTracking(player);
+        if (owner != null) {
+            owner.sendOverlayMessage(Component.literal(String.format(
+                    "%sMẶT TRỜI [I] NỔ! ST: %.0f | BK: %.0fm | Hố: d≈%.0fm",
+                    orb.isCombo ? "COMBO " : "", orb.damage, radius, orb.craterRadius * 2.0)));
+        }
     }
 
     public static void tickPlayer(ServerPlayer player) {
@@ -492,8 +640,13 @@ public final class AuraServerHandler {
 
         MinecraftServer server = player.level().getServer();
         if (server != null && lastCraterTick != server.getTickCount()) {
+            if (server.getTickCount() < lastCraterTick) {
+                PENDING_CRATERS.clear();
+                FLYING_ORBS.clear();
+            }
             lastCraterTick = server.getTickCount();
             tickPendingCraters(server);
+            tickFlyingOrbs(server);
         }
 
         if (data.shockwaveCooldown > 0) {
@@ -520,6 +673,25 @@ public final class AuraServerHandler {
                 data.comboWindowTicks = 60;
                 dirty = true;
 
+                // Nhịp âm thanh & sóng xung kích liên tục khi giữ [F] gồng Ki
+                if (player.tickCount % 10 == 0) {
+                    float r = data.kiCharge;
+                    ServerLevel lvl = player.level();
+                    lvl.playSound(null, player.blockPosition(), SoundEvents.FIRECHARGE_USE,
+                            SoundSource.PLAYERS, 0.90f + r * 0.90f, Math.max(0.50f, 0.95f - r * 0.35f));
+                    if (player.tickCount % 20 == 0) {
+                        lvl.playSound(null, player.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM,
+                                SoundSource.PLAYERS, 0.85f + r * 1.10f, Math.max(0.45f, 0.82f - r * 0.25f));
+                        float pulseR = (float) (2.6 + tier.ordinal() * 0.55 + r * 3.2);
+                        broadcastToNearby(lvl, player.position(), Math.max(56.0, pulseR * 4.0),
+                                new ShockwaveVisualPayload(
+                                        player.getX(), player.getY() + 0.15, player.getZ(),
+                                        pulseR, 0.16f + 0.32f * r, 12,
+                                        data.colors.bodyRgb, data.colors.rimRgb, false
+                                ));
+                    }
+                }
+
                 // Xung lực [F] kế thừa từ bậc Sắt trở lên
                 if (tier.hasInherited(AuraTier.IRON) && data.pulseCooldown <= 0) {
                     data.pulseCooldown = 20;
@@ -535,6 +707,18 @@ public final class AuraServerHandler {
                 data.shockwaveHoldTicks = Math.min(AuraTier.MAX_SHOCKWAVE_HOLD_TICKS, data.shockwaveHoldTicks + 1);
                 data.shockwaveCharge = data.shockwaveHoldRatio();
                 dirty = true;
+
+                // Nhịp âm thanh gồng khi giữ [G]
+                if (player.tickCount % 12 == 0) {
+                    float r = data.shockwaveCharge;
+                    ServerLevel lvl = player.level();
+                    lvl.playSound(null, player.blockPosition(), SoundEvents.BLAZE_SHOOT,
+                            SoundSource.PLAYERS, 0.85f + r * 0.80f, 0.55f + r * 0.45f);
+                    if (r >= 0.45f && player.tickCount % 24 == 0) {
+                        lvl.playSound(null, player.blockPosition(), SoundEvents.TRIDENT_THUNDER,
+                                SoundSource.PLAYERS, 0.90f + r * 0.90f, 0.65f);
+                    }
+                }
             }
 
             if (data.chargingLightSphere) {
@@ -849,6 +1033,15 @@ public final class AuraServerHandler {
                 ServerPlayNetworking.send(sp, payload);
             }
         }
+    }
+
+    private static ServerPlayer findOnlinePlayer(MinecraftServer server, UUID uuid) {
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            if (sp.getUUID().equals(uuid)) {
+                return sp;
+            }
+        }
+        return null;
     }
 
     private static boolean isHostileTarget(ServerPlayer owner, LivingEntity entity) {
